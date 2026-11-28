@@ -413,3 +413,22 @@ dialog::backdrop { background: #17142b9c; }
 }
 @media (prefers-reduced-motion: reduce) { .reaping-team.newest { animation: none; } }
 .family-results { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); }
+
+.elimination-screen { width: 100%; padding: clamp(1rem,3vw,3rem); border-radius: 21px; text-align: center; color: #fff; background: radial-gradient(ellipse at 50% 8%, #6b3c80, #342346 60%, #20182f); }
+.elimination-screen .eyebrow { color: #ffe18a; }
+.elimination-screen h2 { margin: .32rem 0 .85rem; color: #fff; font-size: clamp(1.9rem,5.3vw,4.6rem); line-height: 1.08; letter-spacing: -.045em; }
+.elimination-screen ol { list-style: none; display: grid; gap: .55rem; width: min(100%,61rem); margin: 0 auto; padding: 0; }
+.elimination-screen li { display: grid; grid-template-columns: 1.4rem minmax(0,1fr) auto; align-items: center; gap: .55em; padding: .55em .7em; border-radius: 10px; text-align: left; border-left: 4px solid var(--team); background: #4a365f; overflow-wrap: anywhere; }
+.elimination-screen.is-revealed li { grid-template-columns: 1.4rem minmax(0,1fr) auto; animation: cut-in .55s ease-out both; }
+.elimination-screen li.advances { background: #274d51; }
+.elimination-screen li.eliminated { background: #592d45; }
+.cut-position { color: #ffe18a; font-weight: 750; }
+.cut-score { font-variant-numeric: tabular-nums; }
+.cut-status { grid-column: 2 / -1; font-size: .78em; font-weight: 780; color: #ebdef7; }
+.elimination-suspense, .elimination-outcome { margin-top: .85rem; font-weight: 780; color: #ffe18a; }
+.elimination-suspense { animation: suspense-pulse 1.35s ease-in-out infinite alternate; }
+.tv-layout .elimination-screen li { font-size: clamp(1rem, min(3vw, 4.2dvh), 2.25rem); }
+.tv-layout .elimination-outcome, .tv-layout .elimination-suspense { font-size: clamp(1rem,2.8dvh,1.7rem); }
+@keyframes cut-in { from { opacity: .35; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes suspense-pulse { from { opacity: .6; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .elimination-screen.is-revealed li, .elimination-suspense { animation: none; } }

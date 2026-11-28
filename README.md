@@ -27,3 +27,16 @@ Krillion uses the 30-second TV countdown and automatic answer lookup. Only
 eliminate a team at a cutoff when more than three teams remain after
 Jeopardy or more than two after Family Krillion. The finale reveals the
 standings on TV.
+
+## Board control, eliminations and sound
+
+The Fermi winner picks the first Jeopardy clue. Each correct answer gives
+its team the next pick. The current picker is shown on the host and TV boards.
+
+When a team must be eliminated after Jeopardy or Family Krillion, confirm
+the cutoff to show the standings on TV. Click Reveal who advances when
+everyone is ready, then continue to the next round.
+
+The host browser plays a drumroll for each team draw, a buzzer at Pens down,
+and a short champion sting. It uses the laptop's selected audio output.
+Use Mute sound in the host toolbar to toggle all cues.
