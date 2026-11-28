@@ -367,3 +367,32 @@ dialog::backdrop { background: #17142b9c; }
 .family-form { padding: 0; border: 0; margin: 0; min-width: 0; }
 .family-form:disabled { opacity: .72; }
 .family-clock button[hidden] { display: none; }
+
+.tv-opening { grid-row: 1 / -1; min-height: 100%; }
+.welcome-screen { position: relative; isolation: isolate; overflow: hidden; background: radial-gradient(ellipse at 50% 24%, #6739a5 0%, #352357 47%, #1c1539 80%); }
+.tv-opening .welcome-screen { min-height: min(86dvh, 62rem); align-content: center; gap: clamp(.7rem, 2.2dvh, 2rem); }
+.welcome-title { display: grid; gap: .16em; text-transform: uppercase; animation: welcome-rise .7s cubic-bezier(.15,.7,.3,1) both; }
+.welcome-title span { color: #f2e5ff; font-size: clamp(1rem, 2.8vw, 3rem); font-weight: 750; letter-spacing: .26em; line-height: 1.15; }
+.welcome-title strong { font-size: clamp(4rem, 13vw, 15rem); letter-spacing: -.075em; line-height: .91; color: var(--yellow); text-shadow: 0 .04em #603799, 0 .06em .25em #8a5bdca6; }
+.welcome-rings { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.welcome-rings i { position: absolute; top: 47%; left: 50%; width: min(76vw, 74rem); aspect-ratio: 1; border: 1px solid #d0a3ff5e; border-radius: 50%; transform: translate(-50%, -50%); animation: welcome-ring 3.8s ease-out infinite; }
+.welcome-rings i:nth-child(2) { animation-delay: 1.15s; }
+.welcome-rings i:nth-child(3) { animation-delay: 2.3s; }
+.welcome-screen .welcome-teams { max-width: min(100%, 64rem); }
+.welcome-teams article { animation: welcome-rise .45s ease-out var(--team-in) both; }
+.welcome-screen > p { animation: welcome-rise .4s ease-out .48s both; }
+.estimate-result .opening-order { grid-template-columns: repeat(2, minmax(0,1fr)); }
+.estimate-result .opening-order li { grid-template-columns: 1.3em minmax(0,1fr); }
+@keyframes welcome-rise {
+  from { opacity: 0; transform: translateY(18px) scale(.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes welcome-ring {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(.46); }
+  23% { opacity: .8; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.12); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .welcome-title, .welcome-teams article, .welcome-screen > p { animation: none; }
+  .welcome-rings { display: none; }
+}

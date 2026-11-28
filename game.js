@@ -12,6 +12,7 @@
       estimate: null,
       estimateCursor: 0,
       openingTeam: null,
+      openingOrder: null,
       familyDeadline: null,
       teams: names.map((name, id) => ({ id, name })),
       scores: [0, 0, 0, 0],
@@ -159,12 +160,6 @@
     return game.active.filter(id => game.scores[id] === cutoff);
   }
 
-  function startJeopardy(game) {
-    if (game.stage !== 0 || !game.welcome || game.estimate) return false;
-    game.welcome = false;
-    return true;
-  }
-
   function startEstimate(game, questions) {
     if (game.estimate || game.phone || game.clue) return false;
     const opening = game.stage === 0 && game.welcome;
@@ -173,7 +168,8 @@
     const purpose = opening ? 'opening' : game.stage === 3 ? 'winner' : 'elimination';
     const question = opening ? questions.opening : questions.ties[(game.estimateCursor ?? 0) % questions.ties.length];
     game.estimate = { purpose, teams, ...question, result: null };
-    if (!opening) game.estimateCursor = (game.estimateCursor ?? 0) + 1;
+    if (opening) game.estimate.openingGroups = [teams];
+    else game.estimateCursor = (game.estimateCursor ?? 0) + 1;
     return true;
   }
 
@@ -183,8 +179,21 @@
         guesses.some(guess => !Number.isSafeInteger(guess) || guess < 0)) return false;
     const rows = estimate.teams.map((id,index) => ({ id, guess: guesses[index], distance: Math.abs(guesses[index] - estimate.target) }));
     rows.sort((left,right) => left.distance - right.distance);
-    const boundary = estimate.purpose === 'elimination' ? rows.at(-1).distance : rows[0].distance;
-    estimate.result = { rows, deciding: rows.filter(row => row.distance === boundary).map(row => row.id) };
+    if (estimate.purpose === 'opening') {
+      const sortedGroups = [];
+      rows.forEach((row,index) => {
+        if (index === 0 || rows[index - 1].distance !== row.distance) sortedGroups.push([]);
+        sortedGroups.at(-1).push(row.id);
+      });
+      const openingGroups = [...estimate.openingGroups];
+      openingGroups.splice(openingGroups.findIndex(group => group.length > 1), 1, ...sortedGroups);
+      estimate.result = {
+        rows, openingGroups, deciding: openingGroups.find(group => group.length > 1) ?? []
+      };
+    } else {
+      const boundary = estimate.purpose === 'elimination' ? rows.at(-1).distance : rows[0].distance;
+      estimate.result = { rows, deciding: rows.filter(row => row.distance === boundary).map(row => row.id) };
+    }
     return true;
   }
 
@@ -195,13 +204,16 @@
     if (contenders.length > 1) {
       const index = game.estimateCursor ?? 0;
       game.estimate = { purpose: estimate.purpose, teams: contenders, ...questions.ties[index % questions.ties.length], result: null };
+      if (estimate.purpose === 'opening') game.estimate.openingGroups = estimate.result.openingGroups;
       game.estimateCursor = index + 1;
       return true;
     }
     game.estimate = null;
     if (estimate.purpose === 'opening') {
-      game.openingTeam = contenders[0];
-      return startJeopardy(game);
+      game.openingOrder = estimate.result.openingGroups.flat();
+      game.openingTeam = game.openingOrder[0];
+      game.welcome = false;
+      return true;
     }
     return advance(game, contenders[0]);
   }
@@ -346,7 +358,7 @@
     return true;
   }
 
-  const api = { bonusFor, wager, startCall, endCall, startJeopardy, startEstimate, revealEstimate, continueEstimate,
+  const api = { bonusFor, wager, startCall, endCall, startEstimate, revealEstimate, continueEstimate,
     cutoffTeams, presentPrompt, endFamilyTimer, familyRemaining, titles, stages, clone, value, newGame, selectClue, closeClue, selectTeam, judge, scoreFamily, familyPointOptions, answerKey, parseAnswerSheet, nextPrompt, ranks, advance, audience, normalizeContent };
   if (typeof module !== 'undefined') module.exports = api;
   else window.Games = api;

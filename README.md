@@ -31,8 +31,12 @@ for the champions. Reduced-motion mode shows the standings immediately.
 
 ## Welcome, countdown and estimates
 
-- A new game opens on the welcome screen. Rename teams on the scoreboard,
-  then choose Play opening estimate to determine who picks the first clue.
+- A new game starts on the animated WELCOME TO SSS screen. Open TV display
+  from the host laptop, then use Full screen in the TV window. Rename
+  teams on the scoreboard and select Start Fermi game to begin. All
+  four teams are ranked by distance from the benchmark. Equal distances
+  are resolved with another question for those teams. Confirm the order
+  to open the Jeopardy board.
 - In Family Krillion, Show question & start 30s starts the countdown on TV.
   At zero the TV says Pens down and the scoring fields unlock. The host
   can end the timer early when necessary.

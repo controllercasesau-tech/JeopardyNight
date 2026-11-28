@@ -152,27 +152,36 @@
   }
 
   function welcomeScreen(teams) {
-    return '<section class="welcome-screen"><div class="brand-mark">G</div><h2>Games Night</h2>' +
-      '<p>Meet the teams</p><div class="welcome-teams">' + teams.map(team =>
-        '<article ' + tone(team.id) + '><span>' + safe(initials(team.name)) + '</span><strong>' + safe(team.name) + '</strong></article>'
+    return '<section class="welcome-screen"><div class="welcome-rings" aria-hidden="true"><i></i><i></i><i></i></div>' +
+      '<h2 class="welcome-title"><span>Welcome to</span><strong>SSS</strong></h2>' +
+      (teams.length ? '<p>Meet the teams</p>' : '<p>Waiting for the host</p>') + '<div class="welcome-teams">' + teams.map((team,index) =>
+        '<article style="--team:' + colors[team.id] + ';--team-in:' + (index * 110 + 620) +
+        'ms"><span>' + safe(initials(team.name)) + '</span><strong>' + safe(team.name) + '</strong></article>'
       ).join('') + '</div></section>';
   }
 
   function estimateScreen(view) {
     const estimate = view.estimate;
     const teamName = id => view.teams.find(team => team.id === id)?.name;
-    const title = estimate.purpose === 'opening' ? 'Who picks first?' : 'Score tiebreaker';
-    const description = estimate.purpose === 'elimination' ?
-      'Closest guesses stay in. The furthest team is eliminated.' : 'Closest guess wins.';
+    const opening = estimate.purpose === 'opening';
+    const title = opening ? 'Fermi game' : 'Score tiebreaker';
+    const description = opening ? 'Closest to the benchmark picks first. The rest follow in order of distance.' :
+      estimate.purpose === 'elimination' ? 'Closest guesses stay in. The furthest team is eliminated.' : 'Closest guess wins.';
+    const ordered = opening && estimate.openingGroups && !estimate.deciding.length ? estimate.openingGroups.flat() : null;
+    const outcome = ordered ?
+      '<p class="estimate-status">Opening order</p><ol class="opening-order" aria-label="Opening order">' +
+      ordered.map((id,index) => '<li><span>' + (index + 1) + '</span><strong>' + safe(teamName(id)) + '</strong></li>').join('') + '</ol>' :
+      estimate.rows && estimate.deciding.length > 1 ?
+        '<p class="estimate-status">Same distance. Another question for ' + safe(estimate.deciding.map(teamName).join(', ')) + '.</p>' :
+        estimate.rows ?
+          '<p class="estimate-status">' + safe(teamName(estimate.deciding[0])) + (estimate.purpose === 'elimination' ?
+            ' is eliminated.' : ' wins the Gauntlet.') + '</p>' : '';
     return '<section class="estimate-screen"><p class="eyebrow">' + title + '</p><h2>' + safe(estimate.prompt) + '</h2>' +
       (estimate.rows ? '<div class="estimate-result"><p class="estimate-target"><span>Benchmark</span><strong>' + number(estimate.target) +
         '</strong></p><p>' + safe(estimate.explanation) + '</p><ol aria-label="Guesses ordered by distance">' +
         estimate.rows.map(row => '<li><strong>' + safe(teamName(row.id)) + '</strong><span>' + number(row.guess) +
           '</span><small>' + number(row.distance) + ' away</small></li>').join('') + '</ol>' +
-        (estimate.deciding.length > 1 ? '<p class="estimate-status">Same distance. Another question for ' +
-          safe(estimate.deciding.map(teamName).join(', ')) + '.</p>' :
-          '<p class="estimate-status">' + safe(teamName(estimate.deciding[0])) + (estimate.purpose === 'opening' ?
-            ' picks the first clue.' : estimate.purpose === 'elimination' ? ' is eliminated.' : ' wins the Gauntlet.') + '</p>') + '</div>' :
+        outcome + '</div>' :
         '<p>' + description + '</p><div class="estimate-contenders">' + estimate.teams.map(id =>
           '<span ' + tone(id) + '>' + safe(teamName(id)) + '</span>').join('') + '</div>') + '</section>';
   }
@@ -198,16 +207,20 @@
     });
     app.append(frame, fullscreen);
 
-    let finaleSignature;
+    let screenSignature;
     function render(view) {
       if (!view) {
-        frame.innerHTML = '<section class="tv-wait"><div class="brand-mark">G</div><h1>Games Night</h1><p>Waiting for the host to open the game.</p></section>';
+        frame.innerHTML = '<div class="tv-body tv-opening">' + welcomeScreen([]) + '</div>';
         return;
       }
       const stage = view.stage;
-      const signature = stage === 4 ? JSON.stringify(view.placements ?? [view.winner]) : undefined;
-      if (stage === 4 && signature === finaleSignature) return;
-      finaleSignature = signature;
+      if (stage === 0 && view.board && !view.board.used.length && !view.question && !view.bonusPending && !view.openingTeam) {
+        view = { ...view, welcome: true };
+      }
+      const signature = stage === 4 ? JSON.stringify(['finale', view.placements ?? [view.winner]]) :
+        view.welcome ? JSON.stringify(['welcome', view.teams]) : undefined;
+      if (signature && signature === screenSignature) return;
+      screenSignature = signature;
       const subtitle = view.welcome || view.estimate ? '' : stage < 2 ? 'Round ' + (stage + 1) : view.total ? 'Question ' + view.position + ' of ' + view.total : '';
       let body;
       if (stage === 4) {
@@ -234,7 +247,11 @@
         body = '<section class="tv-wait"><h2>Get ready</h2><p>Question ' + view.position + ' of ' + view.total + '</p></section>';
       }
 
-      frame.innerHTML = '<header class="tv-heading"><div class="brand-mark">G</div><h1>' + (view.welcome ? 'Welcome' : view.estimate ? 'Closest wins' : engine.titles[stage] ?? 'Games Night') +
+      if (view.welcome) {
+        frame.innerHTML = '<div class="tv-body tv-opening">' + body + '</div>';
+        return;
+      }
+      frame.innerHTML = '<header class="tv-heading"><div class="brand-mark">G</div><h1>' + (view.welcome ? 'Welcome' : view.estimate ? 'Fermi game' : engine.titles[stage] ?? 'Games Night') +
         '</h1>' + (subtitle ? '<span>' + subtitle + '</span>' : '') + '</header><div class="tv-body">' + body + '</div>' +
         (stage < 4 && !view.welcome && !view.estimate ? '<footer class="tv-scores">' + view.teams.map(team =>
           '<div class="tv-team' + (view.selected === team.id ? ' is-selected' : '') + '" ' + tone(team.id) + '><span>' + safe(team.name) +
@@ -258,9 +275,9 @@
   let state = saved?.game ?? engine.newGame(engine.clone(window.sampleGames), ['Team 1', 'Team 2', 'Team 3', 'Team 4']);
   function upgradeState(game) {
     if (game.stage > 1 && game.phone) game.phone = null;
-    if (game.welcome === undefined) {
-      game.welcome = game.stage === 0 && !game.clue && !game.used.length && game.scores.every(score => score === 0);
-    }
+    const freshBoard = game.stage === 0 && !game.clue && !game.used.length && game.openingTeam == null;
+    if (game.estimate?.purpose === 'opening' && !game.estimate.openingGroups) game.estimate = null;
+    if (freshBoard || game.welcome === undefined) game.welcome = freshBoard;
     const questions = game.content.family;
     if (game.stage < 2 && questions.every((item, index) => item.prompt === window.previousSampleFamily[index])) {
       game.content.family = engine.clone(window.sampleGames.family);
@@ -358,8 +375,7 @@
     if (view.estimate) return estimateScreen(view);
     if (view.welcome) {
       return welcomeScreen(view.teams) + '<div class="welcome-actions">' +
-        button('Play opening estimate', 'estimate-start', { variant: 'primary' }) +
-        button('Start Jeopardy', 'skip-opening', { variant: 'quiet' }) + '</div>';
+        button('Start Fermi game', 'estimate-start', { variant: 'primary' }) + '</div>';
     }
     if (stage < 2) {
       if (view.bonusPending) return '<div class="prompt-preview"><p class="eyebrow">Bonus clue</p><h3>Set a team’s wager before revealing the clue.</h3></div>';
@@ -512,7 +528,7 @@
   function estimateControls() {
     const estimate = state.estimate;
     const next = estimate.result?.deciding.length > 1 ? 'Ask another question' :
-      estimate.purpose === 'opening' ? 'Start Jeopardy' : 'Confirm result';
+      estimate.purpose === 'opening' ? 'Confirm order & open Jeopardy' : 'Confirm result';
     return '<section class="card control-card"><div class="card-heading"><div><h2>Estimation round</h2><p>' +
       (estimate.result ? 'The benchmark and every guess are on TV.' : 'Collect one whole-number guess from each team.') +
       '</p></div></div>' + (estimate.result ? button(next, 'estimate-continue', { variant: 'primary wide' }) :
@@ -542,7 +558,7 @@
   function render() {
     const stage = state.stage;
     const view = engine.audience(state);
-    const title = view.welcome ? 'Welcome' : view.estimate ? 'Closest wins' : engine.titles[stage] ?? 'Games Night';
+    const title = view.welcome ? 'Welcome' : view.estimate ? 'Fermi game' : engine.titles[stage] ?? 'Games Night';
     app.innerHTML = '<header class="topbar"><div class="top-inner"><div class="brand"><span class="brand-mark">G</span><div><strong>Games Night</strong>' +
       '<small>Host console</small></div></div><div class="top-actions">' +
       button(logos.edit + ' Setup & questions', 'setup', { variant: 'top-quiet' }) +
@@ -738,7 +754,6 @@
     switch (target.dataset.action) {
       case 'phone-modal': phoneModal(); break;
       case 'phone-end': change(engine.endCall); break;
-      case 'skip-opening': change(engine.startJeopardy); break;
       case 'estimate-start': change(game => engine.startEstimate(game, window.estimationQuestions)); break;
       case 'estimate-continue': change(game => engine.continueEstimate(game, window.estimationQuestions)); break;
       case 'estimate-cancel': change(game => { game.estimate = null; }); break;
