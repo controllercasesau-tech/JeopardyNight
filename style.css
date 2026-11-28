@@ -294,3 +294,17 @@ dialog::backdrop { background: #17142b9c; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; }
 }
+
+.phone-overlay { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 1rem; background: #16122ee8; }
+.phone-card { width: min(100%, 36rem); text-align: center; display: grid; justify-items: center; gap: .6rem; color: #fff; padding: 1.6rem; border: 1px solid #7d68cb; border-radius: 22px; background: radial-gradient(ellipse at top, #50408e, #241b4d 75%); }
+.tv-body .phone-card { width: min(100%, 64rem); }
+.phone-card .eyebrow, .phone-timer { color: var(--yellow); }
+.phone-card h2 { font-size: clamp(1.5rem, 4vw, 3.4rem); overflow-wrap: anywhere; }
+.phone-timer { font-size: clamp(3.5rem, 11vw, 9rem); line-height: 1; font-variant-numeric: tabular-nums; }
+.phone-buttons { display: flex; gap: .5rem; margin-top: .4rem; }
+.ring { width: clamp(3rem, 10vw, 6rem); aspect-ratio: 1; display: grid; place-items: center; border-radius: 100%; font-size: clamp(1.6rem, 5vw, 3.4rem); background: var(--yellow); color: #251944; animation: pulse-ring 1.3s infinite; }
+.ring span { animation: shake-phone 1.3s infinite; }
+.phone-expired .ring, .phone-expired .ring span { animation: none; }
+@keyframes pulse-ring { 0%, 50% { box-shadow: 0 0 0 0 #ffdc7699; } 100% { box-shadow: 0 0 0 1.1rem transparent; } }
+@keyframes shake-phone { 0%, 32%, 100% { transform: rotate(0); } 8%, 24% { transform: rotate(-15deg); } 16% { transform: rotate(15deg); } }
+@media (prefers-reduced-motion: reduce) { .ring, .ring span { animation: none; } }

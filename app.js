@@ -49,6 +49,28 @@
     return stage < 2 ? 'pts' : 'points';
   }
 
+  function phoneCard(phone, host) {
+    return '<section class="phone-card" role="status"><div class="ring"><span aria-hidden="true">☎</span></div>' +
+      '<p class="eyebrow">Phone a Friend</p><h2>' + safe(phone.name) + '</h2><strong class="phone-timer" data-deadline="' +
+      phone.ends + '">1:00</strong><p class="phone-status">Waiting for them to pick up…</p>' +
+      (host ? '<div class="phone-buttons">' + button('Picked up', 'phone-end', { variant: 'primary' }) + button('End call', 'phone-end') + '</div>' : '') +
+      '</section>';
+  }
+
+  function tickPhone() {
+    const timer = app.querySelector('[data-deadline]');
+    if (!timer) return;
+    const remaining = Math.max(0, Math.ceil((Number(timer.dataset.deadline) - Date.now()) / 1000));
+    timer.textContent = Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0');
+    if (!remaining) {
+      timer.closest('.phone-card').classList.add('phone-expired');
+      timer.nextElementSibling.textContent = 'Time’s up';
+      const pickup = timer.parentElement.querySelector('.phone-buttons .primary');
+      if (pickup) pickup.disabled = true;
+    }
+  }
+  setInterval(tickPhone, 100);
+
   function makeBoard(round, stage, used, interactive) {
     return '<div class="board ' + (interactive ? 'board-host' : 'board-tv') + '">' + round.map((name, column) =>
       '<div class="board-column"><div class="category">' + safe(name) + '</div>' +
@@ -74,7 +96,7 @@
 
   function questionCard(question, stage) {
     return '<section class="question-card">' + (question.label ?
-      '<p class="question-tag">' + safe(question.label) + '<span>' + number(question.value) + ' pts</span></p>' :
+      '<p class="question-tag">' + safe(question.bonus ? 'Bonus · ' + question.label : question.label) + '<span>' + number(question.value) + ' pts' + (question.bonus ? ' wagered' : '') + '</span></p>' :
       '<p class="question-tag">' + engine.titles[stage] + '</p>') +
       '<h2>' + safe(question.text) + '</h2>' +
       (question.answer ? '<div class="revealed-answer"><span>Answer</span><strong>' + safe(question.answer) + '</strong></div>' : '') +
@@ -121,6 +143,10 @@
       let body;
       if (stage === 4) {
         body = summary(view.results, view.winner);
+      } else if (view.phone) {
+        body = phoneCard(view.phone, false);
+      } else if (view.bonusPending) {
+        body = '<section class="tv-wait"><h2>Bonus clue</h2><p>Place your wager.</p></section>';
       } else if (view.question) {
         body = questionCard(view.question, stage);
       } else if (view.board) {
@@ -141,6 +167,7 @@
           '<div class="tv-team' + (view.selected === team.id ? ' is-selected' : '') + '" ' + tone(team.id) + '><span>' + safe(team.name) +
           '</span><strong>' + number(team.score) + '</strong>' + (view.selected === team.id ? '<small>Buzzed in</small>' : '') + '</div>'
         ).join('') + '</footer>' : '');
+      tickPhone();
     }
 
     render(read(displayKey, null));
@@ -195,7 +222,10 @@
 
   function undo() {
     if (!history.length) return;
+    const callsUsed = state.callsUsed;
     state = history.pop();
+    state.callsUsed = callsUsed;
+    state.phone = null;
     message = 'Last action undone.';
     persist();
     render();
@@ -227,6 +257,7 @@
     const stage = state.stage;
     if (stage === 4) return summary(view.results, view.winner);
     if (stage < 2) {
+      if (view.bonusPending) return '<div class="prompt-preview"><p class="eyebrow">Bonus clue</p><h3>Set a team’s wager before revealing the clue.</h3></div>';
       if (state.clue) return questionCard(view.question, stage);
       const remaining = 25 - state.used.length;
       return '<div class="card-heading"><div><h2>Clue board</h2><p>Select a point value to put the clue on TV.</p></div><span class="count">' +
@@ -256,7 +287,7 @@
   function judgeBox(answer) {
     return '<section class="card control-card"><div class="card-heading"><div><h2>Host controls</h2><p>Select the team that buzzed in.</p></div></div>' +
       '<div class="answer-preview"><span class="eyebrow">Host answer</span><strong>' + safe(answer) + '</strong></div>' +
-      teamButtons() + '<div class="judging">' +
+      (state.clue?.bonus ? '<p>' + safe(state.teams[state.selected].name) + ' wagered ' + number(state.clue.wager) + ' points.</p>' : teamButtons()) + '<div class="judging">' +
       button('Correct', 'correct', { variant: 'correct', disabled: state.selected === null || state.judged || state.showAnswer }) +
       button('Incorrect', 'incorrect', { variant: 'incorrect', disabled: state.selected === null || state.judged || state.showAnswer }) +
       '</div>' + button('Reveal answer on TV', 'reveal-answer', { variant: 'quiet wide', disabled: state.showAnswer }) +
@@ -288,6 +319,11 @@
   }
 
   function hostControls() {
+    if (state.clue?.bonus && state.clue.wager === undefined) {
+      return '<section class="card control-card"><div class="card-heading"><div><h2>Bonus wager</h2><p>Choose the team playing the bonus.</p></div></div>' +
+        button('Set wager', 'wager-modal', { variant: 'primary wide' }) +
+        button('Skip clue', 'close-clue', { variant: 'quiet wide' }) + '</section>';
+    }
     if (state.stage < 2 && state.clue) {
       return judgeBox(state.content.rounds[state.stage][state.clue.column].clues[state.clue.row][1]);
     }
@@ -318,10 +354,13 @@
       '<footer class="host-footer"><div class="footer-status" role="status">' +
       safe(message || (storageAvailable ? 'Game saved in this browser' : 'Browser storage unavailable. Keep this window open.')) +
       '</div><div class="footer-actions">' +
+      (stage < 4 ? button('Phone a Friend', 'phone-modal', { variant: 'quiet' }) : '') +
       button(logos.undo + ' Undo', 'undo', { variant: 'quiet', disabled: !history.length }) +
       (stage === 4 ? button('New game', 'reset-modal', { variant: 'primary' }) :
         button(actionLabels[stage], 'advance-modal', { variant: 'footer-next', disabled: Boolean(state.clue) })) +
-      '</div></footer></main>';
+      '</div></footer></main>' + (state.phone ? '<div class="phone-overlay">' + phoneCard(engine.audience(state).phone, true) + '</div>' : '');
+    if (state.phone) app.querySelectorAll('.topbar, .host-layout').forEach(item => { item.inert = true; });
+    tickPhone();
   }
 
   function setup() {
@@ -366,8 +405,10 @@
             '"></label>' + button('Remove', 'remove-answer', { id: index, disabled: item.answers.length <= 2 }) + '</div>'
           ).join('') + '</div>' + button('Add answer', 'add-answer', { disabled: item.answers.length >= 6 });
       } else {
+        const [bonusColumn, bonusRow] = engine.bonusFor(draft, Number(editTab));
         form = field('Category name', 'category', item.name, 34) + item.clues.map((pair, row) =>
-          pairFields(pair, row, number(engine.value(Number(editTab), row)) + ' points')).join('');
+          pairFields(pair, row, number(engine.value(Number(editTab), row)) + ' points' + (bonusColumn === editorIndex && bonusRow === row ? ' · Bonus' : '')) +
+          button('Make this the bonus clue', 'mark-bonus', { id: row, variant: 'quiet', disabled: bonusColumn === editorIndex && bonusRow === row })).join('');
       }
     }
 
@@ -375,7 +416,7 @@
       '<div class="editor-tabs" aria-label="Setup sections">' + tabs.map(([tab, label]) => button(label, 'edit-tab', {
         id: tab, variant: editTab === tab ? 'primary' : 'quiet'
       })).join('') + '</div><div class="editor-body">' + picker + form + '</div><p class="modal-error" role="alert"></p>' +
-      '<div class="modal-footer editor-footer"><div>' + button('Import JSON', 'import') + button('Export JSON', 'export') + button('Restart game', 'reset-modal', { variant: 'quiet' }) +
+      '<div class="modal-footer editor-footer"><div>' + button('Import JSON', 'import') + button('Download template', 'template') + button('Export JSON', 'export') + button('Restart game', 'reset-modal', { variant: 'quiet' }) +
       '<input type="file" accept=".json,application/json" hidden data-field="import-file"></div><div>' +
       button('Cancel', 'dismiss', { variant: 'quiet' }) + button('Save setup', 'save-setup', { variant: 'primary' }) + '</div></div>',
       'editor-dialog');
@@ -435,6 +476,20 @@
           button('Start a new game', 'reset', { variant: 'primary' }) + '</div></div>');
   }
 
+  function phoneModal() {
+    showModal('Phone a Friend', '<div class="modal-body"><p>Each team gets one call across the night. Starting a call uses it and begins a 60-second countdown on the TV.</p><div class="radio-list">' +
+      state.active.map(id => button(safe(state.teams[id].name) + ((state.callsUsed ?? []).includes(id) ? ' · Used' : ''), 'phone-start', {id, disabled:(state.callsUsed ?? []).includes(id)})).join('') +
+      '</div></div>');
+  }
+
+  function wagerModal() {
+    const teams = state.active;
+    showModal('Set bonus wager', '<form id="wager-form" class="modal-body"><label class="field"><span>Team</span><select name="team">' +
+      teams.map(id => '<option value="' + id + '">' + safe(state.teams[id].name) + ' · up to ' + number(Math.max(0, state.scores[id])) + ' points</option>').join('') +
+      '</select></label><label class="field"><span>Points to wager</span><input type="number" name="wager" required min="0" step="1" max="' +
+      Math.max(0, state.scores[teams[0]]) + '" value="0"></label><div class="modal-footer"><button class="button primary" type="submit">Lock wager and show clue</button></div></form>');
+  }
+
   function scoreModal() {
     showModal('Adjust scores', '<form id="score-form" class="modal-body"><p>Set the score for each team in this game.</p><div class="score-editor">' +
       state.active.map(id => '<label class="field"><span>' + safe(state.teams[id].name) + '</span><input name="team-' + id +
@@ -448,6 +503,9 @@
     if (!target || target.disabled) return;
     const id = Number(target.dataset.id);
     switch (target.dataset.action) {
+      case 'phone-modal': phoneModal(); break;
+      case 'phone-end': change(game => { game.phone = null; }); break;
+      case 'wager-modal': wagerModal(); break;
       case 'open-tv': {
         broadcast();
         const url = new URL(location.href);
@@ -503,6 +561,11 @@
   });
 
   modal.addEventListener('change', async event => {
+    if (event.target.name === 'team' && event.target.form?.id === 'wager-form') {
+      const input = event.target.form.elements.wager;
+      input.max = Math.max(0, state.scores[Number(event.target.value)]);
+      if (Number(input.value) > Number(input.max)) input.value = input.max;
+    }
     if (event.target.dataset.field === 'editor-index') {
       editorIndex = Number(event.target.value);
       drawSetup();
@@ -527,6 +590,9 @@
       const team = values.get('team');
       change(game => engine.advance(game, team === null ? null : Number(team)));
     }
+    if (event.target.id === 'wager-form') {
+      change(game => engine.wager(game, Number(values.get('team')), Number(values.get('wager'))));
+    }
     if (event.target.id === 'score-form') {
       change(game => {
         for (const id of game.active) game.scores[id] = Number(values.get('team-' + id));
@@ -539,6 +605,15 @@
     if (!target || target.disabled) return;
     switch (target.dataset.action) {
       case 'dismiss': modal.close(); break;
+      case 'phone-start':
+        modal.close();
+        change(game => engine.startCall(game, Number(target.dataset.id)));
+        break;
+      case 'mark-bonus':
+        draft.bonus ??= [engine.bonusFor(draft, 0), engine.bonusFor(draft, 1)];
+        draft.bonus[Number(editTab)] = [editorIndex, Number(target.dataset.id)];
+        drawSetup();
+        break;
       case 'edit-tab':
         editTab = target.dataset.id;
         editorIndex = 0;
@@ -563,8 +638,10 @@
         drawSetup();
         break;
       case 'import': modal.querySelector('[data-field="import-file"]').click(); break;
+      case 'template':
       case 'export': {
-        const url = URL.createObjectURL(new Blob([JSON.stringify(draft, null, 2)], { type: 'application/json' }));
+        const data = target.dataset.action === 'template' ? engine.normalizeContent(window.sampleGames) : engine.normalizeContent(draft);
+        const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
         const link = document.createElement('a');
         link.href = url;
         link.download = 'games-night-questions.json';

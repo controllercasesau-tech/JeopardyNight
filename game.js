@@ -1,6 +1,7 @@
 (() => {
   const titles = ['Jeopardy', 'Jeopardy', 'Family Krillion', 'The Gauntlet'];
   const stages = ['Jeopardy Round 1', 'Jeopardy Round 2', 'Family Krillion', 'The Gauntlet'];
+  const bonusFor = (content, round) => content.bonus?.[round] ?? [[2, 2], [3, 3]][round];
   const clone = value => JSON.parse(JSON.stringify(value));
   const value = (round, row) => (round + 1) * (row + 1) * 100;
 
@@ -23,7 +24,9 @@
       presented: false,
       judged: false,
       content,
-      penalty
+      penalty,
+      callsUsed: [],
+      phone: null
     };
   }
 
@@ -37,7 +40,9 @@
   function selectClue(game, column, row) {
     const key = `${column}-${row}`;
     if (game.stage > 1 || game.clue || game.used.includes(key)) return false;
-    game.clue = { column, row, key, value: value(game.stage, row) };
+    const [bonusColumn, bonusRow] = bonusFor(game.content, game.stage);
+    const bonus = column === bonusColumn && row === bonusRow;
+    game.clue = { column, row, key, value: value(game.stage, row), bonus };
     return true;
   }
 
@@ -49,18 +54,22 @@
   }
 
   function selectTeam(game, id) {
-    if (!game.active.includes(id) || game.tried.includes(id) || game.judged || game.showAnswer || game.stage === 2) return false;
+    if (game.clue?.bonus || !game.active.includes(id) || game.tried.includes(id) || game.judged || game.showAnswer || game.stage === 2) return false;
     if (game.stage < 2 ? !game.clue : !game.presented) return false;
     game.selected = game.selected === id ? null : id;
     return true;
   }
 
   function judge(game, correct) {
-    if (game.selected === null || game.judged || game.showAnswer) return false;
+    if ((game.clue?.bonus && game.clue.wager === undefined) || game.selected === null || game.judged || game.showAnswer) return false;
     const id = game.selected;
-    const points = game.clue?.value ?? 1;
+    const points = game.clue?.wager ?? game.clue?.value ?? 1;
     if (correct) {
       game.scores[id] += points;
+      game.judged = true;
+      game.showAnswer = true;
+    } else if (game.clue?.bonus) {
+      game.scores[id] -= points;
       game.judged = true;
       game.showAnswer = true;
     } else {
@@ -125,14 +134,16 @@
   function audience(game) {
     const { stage, active, selected, clue, current, presented, showAnswer, strikes, revealed } = game;
     const view = {
-      stage, selected,
+      stage, selected, phone: game.phone ? { ...game.phone, name: game.teams[game.phone.team].name } : null,
       teams: active.map(id => ({ ...game.teams[id], score: game.scores[id] }))
     };
     if (stage < 2) {
       view.board = { categories: game.content.rounds[stage].map(category => category.name), used: [...game.used] };
-      if (clue) {
+      if (clue?.bonus && clue.wager === undefined) {
+        view.bonusPending = true;
+      } else if (clue) {
         const [question, answer] = game.content.rounds[stage][clue.column].clues[clue.row];
-        view.question = { label: game.content.rounds[stage][clue.column].name, value: clue.value, text: question, answer: showAnswer ? answer : '' };
+        view.question = { label: game.content.rounds[stage][clue.column].name, value: clue.wager ?? clue.value, bonus: clue.bonus, text: question, answer: showAnswer ? answer : '' };
       }
     } else if (stage === 2) {
       const { prompt, answers } = game.content.family[current];
@@ -174,6 +185,12 @@
           clues: requiredList(category.clues, 5, 5, category.name).map((item, row) => pair(item, category.name + ' / ' + (row + 1)))
         }))
       ),
+      bonus: requiredList(data.bonus ?? [bonusFor({}, 0), bonusFor({}, 1)], 2, 2, 'Bonus clues').map((entry, round) => {
+        if (!Array.isArray(entry) || entry.length !== 2 || entry.some(index => !Number.isInteger(index) || index < 0 || index > 4)) {
+          throw new Error('Round ' + (round + 1) + ' bonus must have a category and clue index from 0 to 4.');
+        }
+        return [...entry];
+      }),
       family: requiredList(data?.family, 10, 10, 'Family Krillion').map((item, index) => ({
         prompt: requiredText(item?.prompt, 'Family Krillion question ' + (index + 1)),
         answers: requiredList(item.answers, 2, 6, 'Survey answers').map(([answer, points]) => {
@@ -185,7 +202,23 @@
     };
   }
 
-  const api = { titles, stages, clone, value, newGame, selectClue, closeClue, selectTeam, judge, pool, bank, revealFamily, nextPrompt, ranks, advance, audience, normalizeContent };
+  function wager(game, team, points) {
+    if (!game.clue?.bonus || game.clue.wager !== undefined || !game.active.includes(team) ||
+        !Number.isInteger(points) || points < 0 || points > Math.max(0, game.scores[team])) return false;
+    game.clue.wager = points;
+    game.selected = team;
+    return true;
+  }
+
+  function startCall(game, team, now = Date.now()) {
+    game.callsUsed ??= [];
+    if (game.stage > 3 || game.phone || !game.active.includes(team) || game.callsUsed.includes(team)) return false;
+    game.callsUsed.push(team);
+    game.phone = { team, ends: now + 60000 };
+    return true;
+  }
+
+  const api = { bonusFor, wager, startCall, titles, stages, clone, value, newGame, selectClue, closeClue, selectTeam, judge, pool, bank, revealFamily, nextPrompt, ranks, advance, audience, normalizeContent };
   if (typeof module !== 'undefined') module.exports = api;
   else window.Games = api;
 })();
