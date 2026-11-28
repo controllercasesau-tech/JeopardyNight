@@ -1,0 +1,607 @@
+(() => {
+  const engine = window.Games;
+  const app = document.querySelector('#app');
+  const presenter = new URLSearchParams(location.search).get('view') === 'tv';
+  const hostKey = 'games-night.host.v1';
+  const displayKey = 'games-night.display.v1';
+  const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(displayKey) : null;
+  const colors = ['#5c4be8', '#ed725a', '#15a489', '#d59228'];
+  const shortNames = ['Jeopardy I', 'Jeopardy II', 'Family Krillion', 'The Gauntlet'];
+  const actionLabels = ['Start round 2', 'Finish Jeopardy', 'Finish Family Krillion', 'Finish the Gauntlet'];
+  const logos = {
+    tv: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>',
+    edit: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m15 6 3 3M5 19l4-.8L20 7a2 2 0 0 0-3-3L6 15l-1 4Z"/></svg>',
+    undo: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 6 4 10l4 4m-3-4h9a5 5 0 1 1 0 10h-3"/></svg>',
+    trophy: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 4h8v6a4 4 0 0 1-8 0V4Zm0 2H4v2a4 4 0 0 0 4 4m8-6h4v2a4 4 0 0 1-4 4m-4 2v5m-4 1h8"/></svg>'
+  };
+  const safe = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[char]);
+  const number = value => new Intl.NumberFormat('en-AU').format(value);
+  const tone = id => 'style="--team:' + colors[id] + '"';
+  const button = (label, action, { variant = '', disabled = false, id, title = '' } = {}) =>
+    '<button type="button" class="button ' + variant + '" data-action="' + action + '"' +
+    (id === undefined ? '' : ' data-id="' + id + '"') + (title ? ' title="' + safe(title) + '"' : '') +
+    (disabled ? ' disabled' : '') + '>' + label + '</button>';
+
+  function read(key, fallback) {
+    try {
+      return JSON.parse(localStorage.getItem(key)) ?? fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function write(key, data) {
+    try {
+      localStorage.setItem(key, JSON.stringify(data));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function initials(name) {
+    return name.trim().split(/\s+/u).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase();
+  }
+
+  function pointsLabel(stage) {
+    return stage < 2 ? 'pts' : 'points';
+  }
+
+  function makeBoard(round, stage, used, interactive) {
+    return '<div class="board ' + (interactive ? 'board-host' : 'board-tv') + '">' + round.map((name, column) =>
+      '<div class="board-column"><div class="category">' + safe(name) + '</div>' +
+      Array.from({ length: 5 }, (_, row) => {
+        const played = used.includes(column + '-' + row);
+        const score = number(engine.value(stage, row));
+        if (interactive) {
+          return '<button type="button" class="tile' + (played ? ' used' : '') + '" data-action="clue" data-id="' + column + '-' + row +
+            '" aria-label="' + safe(name + ', ' + score + ' points' + (played ? ', played' : '')) + '"' + (played ? ' disabled' : '') + '>' +
+            (played ? '<span aria-hidden="true">✓</span>' : score) + '</button>';
+        }
+        return '<div class="tile' + (played ? ' used' : '') + '">' + (played ? '' : score) + '</div>';
+      }).join('') + '</div>'
+    ).join('') + '</div>';
+  }
+
+  function surveyBoard(rows) {
+    return '<div class="survey-rows">' + rows.map((row, index) =>
+      '<div class="survey-row ' + (row ? 'flipped' : '') + '"><span class="survey-index">' + (index + 1) +
+      '</span><strong>' + (row ? safe(row[0]) : '') + '</strong><b>' + (row ? number(row[1]) : '') + '</b></div>'
+    ).join('') + '</div>';
+  }
+
+  function questionCard(question, stage) {
+    return '<section class="question-card">' + (question.label ?
+      '<p class="question-tag">' + safe(question.label) + '<span>' + number(question.value) + ' pts</span></p>' :
+      '<p class="question-tag">' + engine.titles[stage] + '</p>') +
+      '<h2>' + safe(question.text) + '</h2>' +
+      (question.answer ? '<div class="revealed-answer"><span>Answer</span><strong>' + safe(question.answer) + '</strong></div>' : '') +
+      '</section>';
+  }
+
+  function summary(results, winner) {
+    return '<section class="winner"><div class="winner-icon">' + logos.trophy + '</div><p class="eyebrow">Games Night champions</p><h2>' + safe(winner) +
+      '</h2><div class="final-results">' + [...results].reverse().map(result =>
+        '<article><h3>' + safe(result.title) + '</h3>' + result.teams.map(team =>
+          '<div><span>' + safe(team.name) + '</span><strong>' + number(team.score) + '</strong></div>'
+        ).join('') + '</article>'
+      ).join('') + '</div></section>';
+  }
+
+  if (presenter) {
+    document.body.classList.add('presenter');
+    document.title = 'Games Night • TV';
+    const frame = document.createElement('main');
+    frame.className = 'tv-layout';
+    const fullscreen = document.createElement('button');
+    fullscreen.className = 'button fullscreen';
+    fullscreen.textContent = 'Full screen';
+    fullscreen.addEventListener('click', async () => {
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await document.documentElement.requestFullscreen();
+      } catch {
+        fullscreen.textContent = 'Use browser full screen';
+      }
+    });
+    document.addEventListener('fullscreenchange', () => {
+      fullscreen.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
+    });
+    app.append(frame, fullscreen);
+
+    function render(view) {
+      if (!view) {
+        frame.innerHTML = '<section class="tv-wait"><div class="brand-mark">G</div><h1>Games Night</h1><p>Waiting for the host to open the game.</p></section>';
+        return;
+      }
+      const stage = view.stage;
+      const subtitle = stage < 2 ? 'Round ' + (stage + 1) : view.total ? 'Question ' + view.position + ' of ' + view.total : '';
+      let body;
+      if (stage === 4) {
+        body = summary(view.results, view.winner);
+      } else if (view.question) {
+        body = questionCard(view.question, stage);
+      } else if (view.board) {
+        body = makeBoard(view.board.categories, stage, view.board.used, false);
+      } else if (view.family) {
+        const family = view.family;
+        body = '<section class="tv-survey"><h2>' + safe(family.prompt) + '</h2>' + surveyBoard(family.rows) +
+          '<footer><span class="strike-slots" aria-label="' + family.strikes + ' strikes">' + Array.from({ length: 3 }, (_, index) =>
+            '<b class="' + (index < family.strikes ? 'hit' : '') + '">×</b>'
+          ).join('') + '</span><span>' + number(family.points) + ' points on the board</span></footer></section>';
+      } else {
+        body = '<section class="tv-wait"><h2>Get ready</h2><p>Question ' + view.position + ' of ' + view.total + '</p></section>';
+      }
+
+      frame.innerHTML = '<header class="tv-heading"><div class="brand-mark">G</div><h1>' + (engine.titles[stage] ?? 'Games Night') +
+        '</h1>' + (subtitle ? '<span>' + subtitle + '</span>' : '') + '</header><div class="tv-body">' + body + '</div>' +
+        (stage < 4 ? '<footer class="tv-scores">' + view.teams.map(team =>
+          '<div class="tv-team' + (view.selected === team.id ? ' is-selected' : '') + '" ' + tone(team.id) + '><span>' + safe(team.name) +
+          '</span><strong>' + number(team.score) + '</strong>' + (view.selected === team.id ? '<small>Buzzed in</small>' : '') + '</div>'
+        ).join('') + '</footer>' : '');
+    }
+
+    render(read(displayKey, null));
+    channel?.addEventListener('message', event => {
+      if (event.data?.type === 'display') render(event.data.view);
+    });
+    window.addEventListener('storage', event => {
+      if (event.key === displayKey) render(read(displayKey, null));
+    });
+    channel?.postMessage({ type: 'display-ready' });
+    return;
+  }
+
+  const saved = read(hostKey, null);
+  let state = saved?.game ?? engine.newGame(engine.clone(window.sampleGames), ['Team 1', 'Team 2', 'Team 3', 'Team 4']);
+  let history = saved?.history ?? [];
+  let storageAvailable = true;
+  let message = '';
+  let draft = null;
+  let draftNames = [];
+  let draftPenalty = true;
+  let editTab = 'teams';
+  let editorIndex = 0;
+  let tvWindow;
+  const modal = document.createElement('dialog');
+  document.body.append(modal);
+
+  function broadcast() {
+    const view = engine.audience(state);
+    write(displayKey, view);
+    channel?.postMessage({ type: 'display', view });
+  }
+
+  channel?.addEventListener('message', event => {
+    if (event.data?.type === 'display-ready') broadcast();
+  });
+
+  function persist() {
+    storageAvailable = write(hostKey, { game: state, history });
+    broadcast();
+  }
+
+  function change(update) {
+    const previous = engine.clone(state);
+    if (update(state) === false) return;
+    history.push(previous);
+    if (history.length > 20) history.shift();
+    message = '';
+    persist();
+    render();
+  }
+
+  function undo() {
+    if (!history.length) return;
+    state = history.pop();
+    message = 'Last action undone.';
+    persist();
+    render();
+  }
+
+  function showModal(title, contents, className = '') {
+    modal.className = className;
+    modal.innerHTML = '<div class="modal-header"><h2 id="dialog-title">' + title + '</h2>' +
+      '<button type="button" class="icon-close" aria-label="Close" data-action="dismiss">×</button></div>' + contents;
+    modal.setAttribute('aria-labelledby', 'dialog-title');
+    if (!modal.open) modal.showModal();
+  }
+
+  function rankings() {
+    return '<aside class="card scores-card"><div class="card-heading"><div><h2>Scoreboard</h2><p>' +
+      state.active.length + ' teams ' + (state.stage === 4 ? 'in the finale' : 'in play') + '</p></div>' +
+      button('Adjust', 'score-modal', { variant: 'quiet', disabled: state.stage === 4 }) + '</div>' +
+      '<div class="team-list">' + engine.ranks(state).map(id =>
+        '<div class="score-team" ' + tone(id) + '><span class="team-avatar">' + safe(initials(state.teams[id].name)) +
+        '</span><span class="team-name">' + safe(state.teams[id].name) + '</span><span class="team-points">' + number(state.scores[id]) + '</span></div>'
+      ).join('') + '</div>' +
+      (state.results.some(item => item.eliminated !== undefined) ?
+        '<div class="eliminated"><strong>Eliminated</strong>' + state.results.filter(item => item.eliminated !== undefined)
+          .map(item => '<span>' + safe(state.teams[item.eliminated].name) + '</span>').join('') + '</div>' : '') +
+      '</aside>';
+  }
+
+  function currentPanel(view) {
+    const stage = state.stage;
+    if (stage === 4) return summary(view.results, view.winner);
+    if (stage < 2) {
+      if (state.clue) return questionCard(view.question, stage);
+      const remaining = 25 - state.used.length;
+      return '<div class="card-heading"><div><h2>Clue board</h2><p>Select a point value to put the clue on TV.</p></div><span class="count">' +
+        remaining + ' / 25 left</span></div>' + makeBoard(view.board.categories, stage, view.board.used, true);
+    }
+    const total = stage === 2 ? state.content.family.length : state.content.gauntlet.length;
+    const heading = '<div class="card-heading"><div><h2>Question ' + (state.current + 1) +
+      '</h2><p>' + (stage === 2 ? 'Reveal matching answers as teams call them out.' : 'Select the team that buzzes in first.') +
+      '</p></div><span class="count">' + (state.current + 1) + ' / ' + total + '</span></div>';
+    if (stage === 3 && view.question) return heading + questionCard(view.question, stage);
+
+    const prompt = stage === 2 ? state.content.family[state.current].prompt : state.content.gauntlet[state.current][0];
+    return heading + '<div class="prompt-preview"><span class="eyebrow">' + (state.presented ? 'Live on TV' : 'Up next') +
+      '</span><h3>' + safe(prompt) + '</h3>' +
+      (!state.presented ? button('Show on TV', 'present', { variant: 'primary' }) : '') + '</div>' +
+      (stage === 2 && state.presented ? surveyBoard(view.family.rows) : '');
+  }
+
+  function teamButtons() {
+    return '<div class="team-buttons">' + state.active.map(id => button(safe(state.teams[id].name), 'team', {
+      id,
+      variant: 'team-choice' + (state.selected === id ? ' chosen' : ''),
+      disabled: state.tried.includes(id) || state.judged || state.showAnswer
+    })).join('') + '</div>';
+  }
+
+  function judgeBox(answer) {
+    return '<section class="card control-card"><div class="card-heading"><div><h2>Host controls</h2><p>Select the team that buzzed in.</p></div></div>' +
+      '<div class="answer-preview"><span class="eyebrow">Host answer</span><strong>' + safe(answer) + '</strong></div>' +
+      teamButtons() + '<div class="judging">' +
+      button('Correct', 'correct', { variant: 'correct', disabled: state.selected === null || state.judged || state.showAnswer }) +
+      button('Incorrect', 'incorrect', { variant: 'incorrect', disabled: state.selected === null || state.judged || state.showAnswer }) +
+      '</div>' + button('Reveal answer on TV', 'reveal-answer', { variant: 'quiet wide', disabled: state.showAnswer }) +
+      (state.stage < 2 ? button('Return to board', 'close-clue', { variant: 'primary wide' }) : nextButton()) +
+      '</section>';
+  }
+
+  function nextButton() {
+    const total = state.stage === 2 ? state.content.family.length : state.content.gauntlet.length;
+    return state.current + 1 < total ? button('Next question', 'next', { variant: 'primary wide' }) :
+      button(actionLabels[state.stage], 'advance-modal', { variant: 'primary wide' });
+  }
+
+  function familyControls() {
+    const answers = state.content.family[state.current].answers;
+    return '<section class="card control-card"><div class="card-heading"><div><h2>Survey controls</h2><p>Tap an answer to reveal it on TV.</p></div></div>' +
+      '<div class="survey-controls">' + answers.map(([answer, points], index) => button(
+        '<span>' + safe(answer) + '</span><strong>' + number(points) + '</strong>', 'survey-answer', {
+          id: index, variant: 'survey-option', disabled: state.revealed.includes(index) || state.banked !== null
+        })).join('') + '</div><div class="judging">' +
+      button('Strike (' + state.strikes + '/3)', 'strike', { variant: 'incorrect', disabled: state.strikes >= 3 || state.banked !== null }) +
+      button('Clear strikes', 'clear-strikes', { variant: 'quiet', disabled: state.strikes === 0 }) + '</div>' +
+      '<div class="bank-step"><span class="eyebrow">' + (state.banked === null ? 'Bank ' + number(engine.pool(state)) + ' points' :
+        'Points banked by ' + safe(state.teams[state.banked].name)) + '</span><div class="team-buttons">' +
+      state.active.map(id => button(safe(state.teams[id].name), 'bank', { id, disabled: state.banked !== null || engine.pool(state) === 0 })).join('') +
+      '</div></div>' +
+      button('Reveal remaining answers', 'survey-all', { variant: 'quiet wide', disabled: state.revealed.length === answers.length }) +
+      nextButton() + '</section>';
+  }
+
+  function hostControls() {
+    if (state.stage < 2 && state.clue) {
+      return judgeBox(state.content.rounds[state.stage][state.clue.column].clues[state.clue.row][1]);
+    }
+    if (state.stage === 2 && state.presented) return familyControls();
+    if (state.stage === 3 && state.presented) return judgeBox(state.content.gauntlet[state.current][1]);
+    return '';
+  }
+
+  function render() {
+    const stage = state.stage;
+    const view = engine.audience(state);
+    app.innerHTML = '<header class="topbar"><div class="top-inner"><div class="brand"><span class="brand-mark">G</span><div><strong>Games Night</strong>' +
+      '<small>Host console</small></div></div><div class="top-actions">' +
+      button(logos.edit + ' Setup & questions', 'setup', { variant: 'top-quiet' }) +
+      button(logos.tv + ' Open TV display', 'open-tv', { variant: 'top-primary' }) +
+      '</div></div></header><main class="host-layout"><nav class="progress" aria-label="Games night stages">' +
+      shortNames.map((name, index) => '<span class="step ' + (stage === index ? 'current' : stage > index ? 'complete' : '') + '"' +
+        (stage === index ? ' aria-current="step"' : '') + '><b>' + (stage > index ? '✓' : '0' + (index + 1)) +
+        '</b><span>' + name + '</span></span>').join('') + '</nav>' +
+      '<header class="hero stage-' + stage + '"><div class="hero-info"><span class="eyebrow">' +
+      (stage === 4 ? 'Final standings' : stage === 0 ? 'Round 1 of 2' : stage === 1 ? 'Round 2 of 2' : stage === 2 ? 'Three teams' : 'Head to head') +
+      '</span><h1>' + (engine.titles[stage] ?? 'Games Night') + '</h1><p>' +
+      ['Four teams on the board. Scores carry into round two.', 'The lowest-scoring team is eliminated after this round.',
+        'Find the answers on the board. Two teams advance to the Gauntlet.', 'Two teams face off for the win.', 'See who took the night.'][stage] +
+      '</p></div><div class="hero-art" aria-hidden="true"><span></span><i></i><b></b></div></header>' +
+      '<div class="host-grid"><section class="card play-card">' + currentPanel(view) + '</section>' +
+      '<div class="host-side">' + hostControls() + rankings() + '</div></div>' +
+      '<footer class="host-footer"><div class="footer-status" role="status">' +
+      safe(message || (storageAvailable ? 'Game saved in this browser' : 'Browser storage unavailable. Keep this window open.')) +
+      '</div><div class="footer-actions">' +
+      button(logos.undo + ' Undo', 'undo', { variant: 'quiet', disabled: !history.length }) +
+      (stage === 4 ? button('New game', 'reset-modal', { variant: 'primary' }) :
+        button(actionLabels[stage], 'advance-modal', { variant: 'footer-next', disabled: Boolean(state.clue) })) +
+      '</div></footer></main>';
+  }
+
+  function setup() {
+    draft = engine.clone(state.content);
+    draftNames = state.teams.map(team => team.name);
+    draftPenalty = state.penalty;
+    editTab = 'teams';
+    editorIndex = 0;
+    drawSetup();
+  }
+
+  const field = (label, name, value, limit, multiline = false) =>
+    '<label class="field"><span>' + safe(label) + '</span>' + (multiline ?
+      '<textarea rows="2" data-field="' + name + '" maxlength="' + limit + '">' + safe(value) + '</textarea>' :
+      '<input data-field="' + name + '" type="text" value="' + safe(value) + '" maxlength="' + limit + '">') + '</label>';
+  const pairFields = ([question, answer], row, label) =>
+    '<div class="editor-pair">' + field(label, 'question-' + row, question, 280, true) +
+      field('Answer', 'answer-' + row, answer, 160) + '</div>';
+
+  function drawSetup() {
+    const tabs = [['teams', 'Teams & rules'], ['0', 'Jeopardy I'], ['1', 'Jeopardy II'], ['family', 'Family Krillion'], ['gauntlet', 'Gauntlet']];
+    let picker = '';
+    let form;
+    if (editTab === 'teams') {
+      form = '<div class="editor-teams">' + draftNames.map((name, index) => field('Team ' + (index + 1), 'name-' + index, name, 32)).join('') + '</div>' +
+        '<label class="check"><input type="checkbox" data-field="penalty"' + (draftPenalty ? ' checked' : '') +
+        '> Deduct the clue value for incorrect Jeopardy answers</label>';
+    } else {
+      const list = editTab === 'family' ? draft.family : editTab === 'gauntlet' ? draft.gauntlet : draft.rounds[Number(editTab)];
+      picker = '<label class="field pick"><span>' + (/^[01]$/.test(editTab) ? 'Category' : 'Question') + '</span><select data-field="editor-index">' +
+        list.map((item, index) => '<option value="' + index + '"' + (index === editorIndex ? ' selected' : '') + '>' +
+          safe(item.name ?? 'Question ' + (index + 1)) + '</option>').join('') + '</select></label>';
+      const item = list[editorIndex];
+      if (editTab === 'gauntlet') {
+        form = pairFields(item, 0, 'Question') + '<div class="editor-add">' +
+          button('Add question', 'add-gauntlet', { disabled: list.length >= 8 }) +
+          button('Remove question', 'remove-gauntlet', { disabled: list.length <= 5 }) + '</div>';
+      } else if (editTab === 'family') {
+        form = field('Survey prompt', 'prompt', item.prompt, 280, true) + '<div class="survey-editor">' +
+          item.answers.map(([answer, points], index) => '<div class="survey-edit-row">' + field('Answer ' + (index + 1), 'answer-' + index, answer, 65) +
+            '<label class="field"><span>Points</span><input type="number" min="1" max="999" data-field="points-' + index + '" value="' + safe(points) +
+            '"></label>' + button('Remove', 'remove-answer', { id: index, disabled: item.answers.length <= 2 }) + '</div>'
+          ).join('') + '</div>' + button('Add answer', 'add-answer', { disabled: item.answers.length >= 6 });
+      } else {
+        form = field('Category name', 'category', item.name, 34) + item.clues.map((pair, row) =>
+          pairFields(pair, row, number(engine.value(Number(editTab), row)) + ' points')).join('');
+      }
+    }
+
+    showModal('Setup & questions',
+      '<div class="editor-tabs" aria-label="Setup sections">' + tabs.map(([tab, label]) => button(label, 'edit-tab', {
+        id: tab, variant: editTab === tab ? 'primary' : 'quiet'
+      })).join('') + '</div><div class="editor-body">' + picker + form + '</div><p class="modal-error" role="alert"></p>' +
+      '<div class="modal-footer editor-footer"><div>' + button('Import JSON', 'import') + button('Export JSON', 'export') + button('Restart game', 'reset-modal', { variant: 'quiet' }) +
+      '<input type="file" accept=".json,application/json" hidden data-field="import-file"></div><div>' +
+      button('Cancel', 'dismiss', { variant: 'quiet' }) + button('Save setup', 'save-setup', { variant: 'primary' }) + '</div></div>',
+      'editor-dialog');
+  }
+
+  function editField(target) {
+    const key = target.dataset.field;
+    const row = Number(key.split('-').at(-1));
+    if (key === 'penalty') draftPenalty = target.checked;
+    else if (key.startsWith('name-')) draftNames[row] = target.value;
+    else if (key === 'editor-index' || key === 'import-file') return;
+    else if (editTab === 'family') {
+      const item = draft.family[editorIndex];
+      if (key === 'prompt') item.prompt = target.value;
+      else item.answers[row][key.startsWith('answer-') ? 0 : 1] = key.startsWith('answer-') ? target.value : Number(target.value);
+    } else if (editTab === 'gauntlet') {
+      draft.gauntlet[editorIndex][key.startsWith('question-') ? 0 : 1] = target.value;
+    } else {
+      const category = draft.rounds[Number(editTab)][editorIndex];
+      if (key === 'category') category.name = target.value;
+      else category.clues[row][key.startsWith('question-') ? 0 : 1] = target.value;
+    }
+  }
+
+  function error(text) {
+    const element = modal.querySelector('.modal-error');
+    if (element) element.textContent = text;
+  }
+
+  function advanceModal() {
+    const stage = state.stage;
+    const ranks = engine.ranks(state);
+    const eligible = stage === 3 ? ranks : [...ranks].reverse();
+    const tie = state.scores[eligible[0]] === state.scores[eligible[1]];
+    const remaining = stage < 2 ? 25 - state.used.length : (stage === 2 ? state.content.family.length : state.content.gauntlet.length) -
+      state.current - Number(state.presented);
+    const warning = remaining > 0 ? '<p>' + remaining + ' ' + (stage < 2 ? 'clues' : 'questions') + ' still to play.</p>' : '';
+    const description = [
+      'Scores carry into round two and all four teams keep playing.',
+      'Choose the team to eliminate. The other three start Family Krillion on zero.',
+      'Choose the team to eliminate. The other two start the Gauntlet on zero.',
+      'Choose the Games Night champion.'
+    ][stage];
+    showModal(actionLabels[stage], '<form id="advance-form" class="modal-body"><p>' + description + '</p>' + warning +
+      (stage > 0 ? (tie ? '<p class="tie-note">The cutoff is tied. Settle the tie, then select a team.</p>' : '') +
+        '<div class="radio-list">' + eligible.map((id, index) =>
+          '<label ' + tone(id) + '><input type="radio" required name="team" value="' + id + '"' + (!tie && index === 0 ? ' checked' : '') +
+          '><span>' + safe(state.teams[id].name) + '</span><strong>' + number(state.scores[id]) + ' ' + pointsLabel(stage) + '</strong></label>'
+        ).join('') + '</div>' : '') +
+      '<div class="modal-footer">' + button('Keep playing', 'dismiss', { variant: 'quiet' }) +
+      '<button class="button primary" type="submit">Confirm</button></div></form>');
+  }
+
+  function resetModal() {
+        showModal('Start a new game?', '<div class="modal-body"><p>Scores and progress will reset. Your teams, rules and questions will carry over.</p>' +
+          '<div class="modal-footer">' + button('Cancel', 'dismiss', { variant: 'quiet' }) +
+          button('Start a new game', 'reset', { variant: 'primary' }) + '</div></div>');
+  }
+
+  function scoreModal() {
+    showModal('Adjust scores', '<form id="score-form" class="modal-body"><p>Set the score for each team in this game.</p><div class="score-editor">' +
+      state.active.map(id => '<label class="field"><span>' + safe(state.teams[id].name) + '</span><input name="team-' + id +
+        '" type="number" step="1" min="-999999" max="999999" value="' + state.scores[id] + '" required></label>').join('') +
+      '</div><div class="modal-footer">' + button('Cancel', 'dismiss', { variant: 'quiet' }) +
+      '<button class="button primary" type="submit">Save scores</button></div></form>');
+  }
+
+  app.addEventListener('click', event => {
+    const target = event.target.closest('[data-action]');
+    if (!target || target.disabled) return;
+    const id = Number(target.dataset.id);
+    switch (target.dataset.action) {
+      case 'open-tv': {
+        broadcast();
+        const url = new URL(location.href);
+        url.searchParams.set('view', 'tv');
+        if (tvWindow && !tvWindow.closed) {
+          tvWindow.focus();
+          return;
+        }
+        tvWindow = window.open(url, 'gamesNightTV', 'popup,width=1280,height=800');
+        message = tvWindow ? 'Move the TV window to your extended display.' : 'Allow pop-ups for this site, then open the TV display again.';
+        render();
+        break;
+      }
+      case 'setup':
+        if (state.clue || state.presented) {
+          showModal('Setup & questions', '<div class="modal-body"><p>Finish the current clue or question before changing the setup.</p>' +
+            '<div class="modal-footer">' + button('Restart game', 'reset-modal', { variant: 'quiet' }) + button('Back to game', 'dismiss', { variant: 'primary' }) + '</div></div>');
+        } else setup();
+        break;
+      case 'clue': {
+        const [column, row] = target.dataset.id.split('-').map(Number);
+        change(game => engine.selectClue(game, column, row));
+        break;
+      }
+      case 'close-clue': change(engine.closeClue); break;
+      case 'team': change(game => engine.selectTeam(game, id)); break;
+      case 'correct': change(game => engine.judge(game, true)); break;
+      case 'incorrect': change(game => engine.judge(game, false)); break;
+      case 'reveal-answer': change(game => { game.showAnswer = true; }); break;
+      case 'present': change(game => { game.presented = true; }); break;
+      case 'next': change(engine.nextPrompt); break;
+      case 'survey-answer': change(game => engine.revealFamily(game, id)); break;
+      case 'survey-all':
+        if (state.banked !== null) change(game => engine.revealFamily(game, 0, true));
+        else showModal('Reveal all survey answers?', '<div class="modal-body"><p>This shows every answer and adds its points to the available total.</p>' +
+          '<div class="modal-footer">' + button('Keep playing', 'dismiss', { variant: 'quiet' }) +
+          button('Reveal all', 'confirm-survey-all', { variant: 'primary' }) + '</div></div>');
+        break;
+      case 'strike': change(game => { game.strikes += 1; }); break;
+      case 'clear-strikes': change(game => { game.strikes = 0; }); break;
+      case 'bank': change(game => engine.bank(game, id)); break;
+      case 'undo': undo(); break;
+      case 'advance-modal': advanceModal(); break;
+      case 'score-modal': scoreModal(); break;
+      case 'reset-modal':
+        resetModal();
+        break;
+    }
+  });
+
+  modal.addEventListener('input', event => {
+    if (draft && event.target.dataset.field) editField(event.target);
+  });
+
+  modal.addEventListener('change', async event => {
+    if (event.target.dataset.field === 'editor-index') {
+      editorIndex = Number(event.target.value);
+      drawSetup();
+    }
+    if (event.target.dataset.field !== 'import-file' || !event.target.files[0]) return;
+    try {
+      const data = JSON.parse(await event.target.files[0].text());
+      draft = engine.normalizeContent(data);
+      editorIndex = 0;
+      drawSetup();
+    } catch (failure) {
+      error(failure.message);
+      event.target.value = '';
+    }
+  });
+
+  modal.addEventListener('submit', event => {
+    event.preventDefault();
+    const values = new FormData(event.target);
+    modal.close();
+    if (event.target.id === 'advance-form') {
+      const team = values.get('team');
+      change(game => engine.advance(game, team === null ? null : Number(team)));
+    }
+    if (event.target.id === 'score-form') {
+      change(game => {
+        for (const id of game.active) game.scores[id] = Number(values.get('team-' + id));
+      });
+    }
+  });
+
+  modal.addEventListener('click', event => {
+    const target = event.target.closest('[data-action]');
+    if (!target || target.disabled) return;
+    switch (target.dataset.action) {
+      case 'dismiss': modal.close(); break;
+      case 'edit-tab':
+        editTab = target.dataset.id;
+        editorIndex = 0;
+        drawSetup();
+        break;
+      case 'add-gauntlet':
+        draft.gauntlet.push(['', '']);
+        editorIndex = draft.gauntlet.length - 1;
+        drawSetup();
+        break;
+      case 'remove-gauntlet':
+        draft.gauntlet.splice(editorIndex, 1);
+        editorIndex = Math.min(editorIndex, draft.gauntlet.length - 1);
+        drawSetup();
+        break;
+      case 'add-answer':
+        draft.family[editorIndex].answers.push(['', 10]);
+        drawSetup();
+        break;
+      case 'remove-answer':
+        draft.family[editorIndex].answers.splice(Number(target.dataset.id), 1);
+        drawSetup();
+        break;
+      case 'import': modal.querySelector('[data-field="import-file"]').click(); break;
+      case 'export': {
+        const url = URL.createObjectURL(new Blob([JSON.stringify(draft, null, 2)], { type: 'application/json' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'games-night-questions.json';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        break;
+      }
+      case 'save-setup':
+        try {
+          const content = engine.normalizeContent(draft);
+          const names = draftNames.map(value => value.trim());
+          if (names.some(name => !name) || new Set(names.map(name => name.toLocaleLowerCase())).size !== 4) {
+            throw new Error('Enter four distinct team names.');
+          }
+          modal.close();
+          change(game => {
+            game.content = content;
+            game.penalty = draftPenalty;
+            game.teams.forEach((team, id) => { team.name = names[id]; });
+            if (game.stage === 3) game.current = Math.min(game.current, content.gauntlet.length - 1);
+          });
+        } catch (failure) {
+          error(failure.message);
+        }
+        break;
+      case 'confirm-survey-all':
+        modal.close();
+        change(game => engine.revealFamily(game, 0, true));
+        break;
+      case 'reset-modal': resetModal(); break;
+      case 'reset':
+        modal.close();
+        change(game => Object.assign(game, engine.newGame(game.content, game.teams.map(team => team.name), game.penalty)));
+        break;
+    }
+  });
+
+  persist();
+  render();
+})();
