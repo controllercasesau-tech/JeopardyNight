@@ -87,11 +87,13 @@
     ).join('') + '</div>';
   }
 
-  function surveyBoard(rows) {
-    return '<div class="survey-rows">' + rows.map((row, index) =>
-      '<div class="survey-row ' + (row ? 'flipped' : '') + '"><span class="survey-index">' + (index + 1) +
-      '</span><strong>' + (row ? safe(row[0]) : '') + '</strong><b>' + (row ? number(row[1]) : '') + '</b></div>'
-    ).join('') + '</div>';
+  function familyBoard(teams, entries) {
+    return '<div class="family-results">' + teams.map(team => {
+      const entry = entries?.find(item => item.id === team.id);
+      return '<article class="family-team" ' + tone(team.id) + '><span>' + safe(team.name) + '</span><strong>' +
+        (entry ? safe(entry.answer || 'Pass') : '···') + '</strong>' +
+        (entry ? '<b>' + number(entry.points) + ' pts</b>' : '') + '</article>';
+    }).join('') + '</div>';
   }
 
   function questionCard(question, stage) {
@@ -153,10 +155,8 @@
         body = makeBoard(view.board.categories, stage, view.board.used, false);
       } else if (view.family) {
         const family = view.family;
-        body = '<section class="tv-survey"><h2>' + safe(family.prompt) + '</h2>' + surveyBoard(family.rows) +
-          '<footer><span class="strike-slots" aria-label="' + family.strikes + ' strikes">' + Array.from({ length: 3 }, (_, index) =>
-            '<b class="' + (index < family.strikes ? 'hit' : '') + '">×</b>'
-          ).join('') + '</span><span>' + number(family.points) + ' points on the board</span></footer></section>';
+        body = '<section class="tv-survey"><h2>' + safe(family.prompt) + '</h2>' + familyBoard(view.teams, family.entries) +
+          (family.entries ? '' : '<p class="family-instruction">Each team writes down one answer.</p>') + '</section>';
       } else {
         body = '<section class="tv-wait"><h2>Get ready</h2><p>Question ' + view.position + ' of ' + view.total + '</p></section>';
       }
@@ -183,6 +183,27 @@
 
   const saved = read(hostKey, null);
   let state = saved?.game ?? engine.newGame(engine.clone(window.sampleGames), ['Team 1', 'Team 2', 'Team 3', 'Team 4']);
+  function upgradeFamily(game) {
+    const questions = game.content.family;
+    if (game.stage < 2 && questions.every((item, index) => item.prompt === window.previousSampleFamily[index])) {
+      game.content.family = engine.clone(window.sampleGames.family);
+    }
+    return game;
+  }
+  upgradeFamily(state);
+  const uploadedSheets = new Map();
+  const builtInSheets = new Map();
+  const sheetKey = question => JSON.stringify([
+    question.archive?.date, question.archive?.dive, question.archive?.number, question.prompt.trim()
+  ]);
+
+  function builtInSheet(key) {
+    const text = window.familyKrillionBanks?.[key];
+    if (!text) return undefined;
+    if (!builtInSheets.has(key)) builtInSheets.set(key, engine.parseAnswerSheet(text));
+    return builtInSheets.get(key);
+  }
+
   let history = saved?.history ?? [];
   let storageAvailable = true;
   let message = '';
@@ -223,7 +244,7 @@
   function undo() {
     if (!history.length) return;
     const callsUsed = state.callsUsed;
-    state = history.pop();
+    state = upgradeFamily(history.pop());
     state.callsUsed = callsUsed;
     state.phone = null;
     message = 'Last action undone.';
@@ -265,7 +286,7 @@
     }
     const total = stage === 2 ? state.content.family.length : state.content.gauntlet.length;
     const heading = '<div class="card-heading"><div><h2>Question ' + (state.current + 1) +
-      '</h2><p>' + (stage === 2 ? 'Reveal matching answers as teams call them out.' : 'Select the team that buzzes in first.') +
+      '</h2><p>' + (stage === 2 ? 'Give each team time to write one answer.' : 'Select the team that buzzes in first.') +
       '</p></div><span class="count">' + (state.current + 1) + ' / ' + total + '</span></div>';
     if (stage === 3 && view.question) return heading + questionCard(view.question, stage);
 
@@ -273,7 +294,7 @@
     return heading + '<div class="prompt-preview"><span class="eyebrow">' + (state.presented ? 'Live on TV' : 'Up next') +
       '</span><h3>' + safe(prompt) + '</h3>' +
       (!state.presented ? button('Show on TV', 'present', { variant: 'primary' }) : '') + '</div>' +
-      (stage === 2 && state.presented ? surveyBoard(view.family.rows) : '');
+      (stage === 2 && state.presented ? familyBoard(view.teams, view.family.entries) : '');
   }
 
   function teamButtons() {
@@ -301,22 +322,90 @@
       button(actionLabels[state.stage], 'advance-modal', { variant: 'primary wide' });
   }
 
-  function familyControls() {
-    const answers = state.content.family[state.current].answers;
-    return '<section class="card control-card"><div class="card-heading"><div><h2>Survey controls</h2><p>Tap an answer to reveal it on TV.</p></div></div>' +
-      '<div class="survey-controls">' + answers.map(([answer, points], index) => button(
-        '<span>' + safe(answer) + '</span><strong>' + number(points) + '</strong>', 'survey-answer', {
-          id: index, variant: 'survey-option', disabled: state.revealed.includes(index) || state.banked !== null
-        })).join('') + '</div><div class="judging">' +
-      button('Strike (' + state.strikes + '/3)', 'strike', { variant: 'incorrect', disabled: state.strikes >= 3 || state.banked !== null }) +
-      button('Clear strikes', 'clear-strikes', { variant: 'quiet', disabled: state.strikes === 0 }) + '</div>' +
-      '<div class="bank-step"><span class="eyebrow">' + (state.banked === null ? 'Bank ' + number(engine.pool(state)) + ' points' :
-        'Points banked by ' + safe(state.teams[state.banked].name)) + '</span><div class="team-buttons">' +
-      state.active.map(id => button(safe(state.teams[id].name), 'bank', { id, disabled: state.banked !== null || engine.pool(state) === 0 })).join('') +
-      '</div></div>' +
-      button('Reveal remaining answers', 'survey-all', { variant: 'quiet wide', disabled: state.revealed.length === answers.length }) +
-      nextButton() + '</section>';
+  function familySource(question) {
+    const archive = question.archive;
+    const link = archive ? '<a href="https://github.com/Microhx/krillion-answers/tree/main/data/daily/' + safe(archive.date) +
+      '" target="_blank" rel="noopener noreferrer">Open Dive #' + archive.dive + ', question ' + archive.number + '</a>' : '';
+    const key = sheetKey(question);
+    const uploaded = uploadedSheets.get(key);
+    const builtIn = uploaded ? undefined : builtInSheet(key);
+    const status = uploaded ? number(uploaded.size) + ' lookup terms from your answer sheet.' :
+      builtIn ? 'Built-in answer bank active · ' + number(builtIn.size) + ' lookup terms.' :
+        'Enter points yourself or load a scored answer sheet.';
+    return '<div class="family-sources">' + link +
+      '<p class="family-feedback" role="status">' + status + '</p>' +
+      button(uploaded || builtIn ? 'Use a different answer sheet' : 'Load answer sheet', 'load-family-sheet', { variant: 'quiet' }) +
+      '<input hidden type="file" accept=".txt,text/plain" data-family-sheet></div>';
   }
+
+  function familyControls() {
+    const question = state.content.family[state.current];
+    if (state.familyEntries) {
+      return '<section class="card control-card"><div class="card-heading"><div><h2>Scores revealed</h2><p>All three answers are on TV.</p></div></div>' + nextButton() + '</section>';
+    }
+    const options = engine.familyPointOptions(question);
+    return '<section class="card control-card"><div class="card-heading"><div><h2>Score all three teams</h2><p>Collect all three answers before revealing scores.</p></div></div>' +
+      familySource(question) +
+      '<form id="family-form" class="family-form">' + state.active.map(id =>
+        '<div class="family-score-row"><label class="field"><span>' + safe(state.teams[id].name) + '</span><input name="answer-' + id +
+        '" placeholder="Team answer" maxlength="160" autocomplete="off"></label><label class="field"><span>Points</span><select name="points-' + id +
+        '" required><option value="">Set</option>' + options.map(points =>
+          '<option value="' + points + '">' + points + (points === 0 ? ' · Pass / invalid' : points === 60 ? ' · Valid unlisted' : '') + '</option>'
+        ).join('') + '</select></label></div>'
+      ).join('') + '<button type="submit" class="button primary wide">Reveal all three scores</button></form></section>';
+  }
+
+  function fillFamilyScore(input) {
+    const question = state.content.family[state.current];
+    const key = engine.answerKey(input.value);
+    const points = input.form.elements['points-' + input.name.slice('answer-'.length)];
+    const source = sheetKey(question);
+    const uploaded = uploadedSheets.get(source);
+    const match = uploaded?.get(key) ??
+      question.answers?.find(([answer]) => engine.answerKey(answer) === key)?.[1] ??
+      (uploaded ? undefined : builtInSheet(source)?.get(key));
+    points.value = match ?? '';
+  }
+
+  app.addEventListener('input', event => {
+    if (event.target.form?.id === 'family-form' && event.target.name.startsWith('answer-')) fillFamilyScore(event.target);
+  });
+
+  async function loadFamilySheet(input, question) {
+    if (!input.files[0]) return;
+    const feedback = input.parentElement.querySelector('.family-feedback');
+    try {
+      const answers = engine.parseAnswerSheet(await input.files[0].text());
+      if (!answers.size) throw new Error('Use the prompt’s plain-text answer sheet, with one scored answer per line.');
+      uploadedSheets.set(sheetKey(question), answers);
+      feedback.textContent = number(answers.size) + ' lookup terms from your answer sheet.';
+      app.querySelectorAll('#family-form input').forEach(field => {
+        if (field.value.trim()) fillFamilyScore(field);
+      });
+    } catch (failure) {
+      feedback.textContent = failure.message;
+    }
+    input.value = '';
+  }
+
+  app.addEventListener('change', event => {
+    if (event.target.hasAttribute('data-family-sheet')) loadFamilySheet(event.target, state.content.family[state.current]);
+  });
+
+  app.addEventListener('submit', event => {
+    if (event.target.id !== 'family-form') return;
+    event.preventDefault();
+    const values = new FormData(event.target);
+    const entries = state.active.map(id => ({
+      answer: String(values.get('answer-' + id) ?? ''),
+      points: values.get('points-' + id) === '' ? NaN : Number(values.get('points-' + id))
+    }));
+    change(game => {
+      if (engine.scoreFamily(game, entries)) return true;
+      app.querySelector('.family-feedback').textContent = 'Pick points for each team. Use 60 for a valid unlisted answer and zero for a pass or invalid answer. Matching answers need the same score.';
+      return false;
+    });
+  });
 
   function hostControls() {
     if (state.clue?.bonus && state.clue.wager === undefined) {
@@ -347,7 +436,7 @@
       (stage === 4 ? 'Final standings' : stage === 0 ? 'Round 1 of 2' : stage === 1 ? 'Round 2 of 2' : stage === 2 ? 'Three teams' : 'Head to head') +
       '</span><h1>' + (engine.titles[stage] ?? 'Games Night') + '</h1><p>' +
       ['Four teams on the board. Scores carry into round two.', 'The lowest-scoring team is eliminated after this round.',
-        'Find the answers on the board. Two teams advance to the Gauntlet.', 'Two teams face off for the win.', 'See who took the night.'][stage] +
+        'All three teams answer. Rarer valid answers earn more points.', 'Two teams face off for the win.', 'See who took the night.'][stage] +
       '</p></div><div class="hero-art" aria-hidden="true"><span></span><i></i><b></b></div></header>' +
       '<div class="host-grid"><section class="card play-card">' + currentPanel(view) + '</section>' +
       '<div class="host-side">' + hostControls() + rankings() + '</div></div>' +
@@ -357,7 +446,7 @@
       (stage < 4 ? button('Phone a Friend', 'phone-modal', { variant: 'quiet' }) : '') +
       button(logos.undo + ' Undo', 'undo', { variant: 'quiet', disabled: !history.length }) +
       (stage === 4 ? button('New game', 'reset-modal', { variant: 'primary' }) :
-        button(actionLabels[stage], 'advance-modal', { variant: 'footer-next', disabled: Boolean(state.clue) })) +
+        button(actionLabels[stage], 'advance-modal', { variant: 'footer-next', disabled: Boolean(state.clue) || (stage === 2 && (state.current !== state.content.family.length - 1 || !state.familyEntries)) })) +
       '</div></footer></main>' + (state.phone ? '<div class="phone-overlay">' + phoneCard(engine.audience(state).phone, true) + '</div>' : '');
     if (state.phone) app.querySelectorAll('.topbar, .host-layout').forEach(item => { item.inert = true; });
     tickPhone();
@@ -399,11 +488,14 @@
           button('Add question', 'add-gauntlet', { disabled: list.length >= 8 }) +
           button('Remove question', 'remove-gauntlet', { disabled: list.length <= 5 }) + '</div>';
       } else if (editTab === 'family') {
-        form = field('Survey prompt', 'prompt', item.prompt, 280, true) + '<div class="survey-editor">' +
-          item.answers.map(([answer, points], index) => '<div class="survey-edit-row">' + field('Answer ' + (index + 1), 'answer-' + index, answer, 65) +
+        form = field('Question', 'prompt', item.prompt, 280, true) +
+          familySource(item) +
+          button('Load my ten selected topics', 'family-preset', { variant: 'quiet' }) +
+          '<div class="survey-editor">' +
+          item.answers.map(([answer, points], index) => '<div class="survey-edit-row">' + field('Answer ' + (index + 1), 'answer-' + index, answer, 160) +
             '<label class="field"><span>Points</span><input type="number" min="1" max="999" data-field="points-' + index + '" value="' + safe(points) +
-            '"></label>' + button('Remove', 'remove-answer', { id: index, disabled: item.answers.length <= 2 }) + '</div>'
-          ).join('') + '</div>' + button('Add answer', 'add-answer', { disabled: item.answers.length >= 6 });
+            '"></label>' + button('Remove', 'remove-answer', { id: index, disabled: item.answers.length === 0 }) + '</div>'
+          ).join('') + '</div>' + button('Add answer', 'add-answer', { disabled: item.answers.length >= 999 });
       } else {
         const [bonusColumn, bonusRow] = engine.bonusFor(draft, Number(editTab));
         form = field('Category name', 'category', item.name, 34) + item.clues.map((pair, row) =>
@@ -537,16 +629,7 @@
       case 'reveal-answer': change(game => { game.showAnswer = true; }); break;
       case 'present': change(game => { game.presented = true; }); break;
       case 'next': change(engine.nextPrompt); break;
-      case 'survey-answer': change(game => engine.revealFamily(game, id)); break;
-      case 'survey-all':
-        if (state.banked !== null) change(game => engine.revealFamily(game, 0, true));
-        else showModal('Reveal all survey answers?', '<div class="modal-body"><p>This shows every answer and adds its points to the available total.</p>' +
-          '<div class="modal-footer">' + button('Keep playing', 'dismiss', { variant: 'quiet' }) +
-          button('Reveal all', 'confirm-survey-all', { variant: 'primary' }) + '</div></div>');
-        break;
-      case 'strike': change(game => { game.strikes += 1; }); break;
-      case 'clear-strikes': change(game => { game.strikes = 0; }); break;
-      case 'bank': change(game => engine.bank(game, id)); break;
+      case 'load-family-sheet': app.querySelector('[data-family-sheet]').click(); break;
       case 'undo': undo(); break;
       case 'advance-modal': advanceModal(); break;
       case 'score-modal': scoreModal(); break;
@@ -561,6 +644,10 @@
   });
 
   modal.addEventListener('change', async event => {
+    if (event.target.hasAttribute('data-family-sheet')) {
+      await loadFamilySheet(event.target, draft.family[editorIndex]);
+      return;
+    }
     if (event.target.name === 'team' && event.target.form?.id === 'wager-form') {
       const input = event.target.form.elements.wager;
       input.max = Math.max(0, state.scores[Number(event.target.value)]);
@@ -629,6 +716,12 @@
         editorIndex = Math.min(editorIndex, draft.gauntlet.length - 1);
         drawSetup();
         break;
+      case 'load-family-sheet': modal.querySelector('[data-family-sheet]').click(); break;
+      case 'family-preset':
+        draft.family = engine.clone(window.sampleGames.family);
+        editorIndex = 0;
+        drawSetup();
+        break;
       case 'add-answer':
         draft.family[editorIndex].answers.push(['', 10]);
         drawSetup();
@@ -666,10 +759,6 @@
         } catch (failure) {
           error(failure.message);
         }
-        break;
-      case 'confirm-survey-all':
-        modal.close();
-        change(game => engine.revealFamily(game, 0, true));
         break;
       case 'reset-modal': resetModal(); break;
       case 'reset':

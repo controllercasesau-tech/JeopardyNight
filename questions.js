@@ -76,16 +76,16 @@ window.sampleGames = {
     ]
   ],
   family: [
-    { prompt: 'Name something people forget to pack for a weekend away.', answers: [['Toothbrush', 32], ['Phone charger', 25], ['Sunscreen', 18], ['Underwear', 15], ['Medication', 10]] },
-    { prompt: 'Name something people put on toast.', answers: [['Butter', 31], ['Vegemite', 24], ['Jam', 20], ['Avocado', 15], ['Peanut butter', 10]] },
-    { prompt: 'Name a reason someone might be late to a party.', answers: [['Traffic', 40], ['Getting ready', 22], ['Couldn’t find parking', 16], ['Finished work late', 12], ['Went to the wrong place', 10]] },
-    { prompt: 'Name something you’d find in the boot of a car.', answers: [['Spare tyre', 32], ['Shopping bags', 27], ['First aid kit', 19], ['Umbrella', 12], ['Sports gear', 10]] },
-    { prompt: 'Name something people buy at the cinema.', answers: [['Popcorn', 42], ['Soft drink', 23], ['Tickets', 17], ['Choc top', 12], ['Lollies', 6]] },
-    { prompt: 'Name something you take to the beach.', answers: [['Towel', 32], ['Sunscreen', 27], ['Swimwear', 23], ['Water bottle', 11], ['Beach umbrella', 7]] },
-    { prompt: 'Name something that makes a dog excited.', answers: [['Going for a walk', 36], ['Food', 28], ['Someone coming home', 18], ['A toy', 13], ['Another dog', 5]] },
-    { prompt: 'Name something people do while waiting for the kettle to boil.', answers: [['Look at their phone', 39], ['Get a mug', 24], ['Wash dishes', 17], ['Make toast', 13], ['Stare at the kettle', 7]] },
-    { prompt: 'Name a chore people put off until the weekend.', answers: [['Laundry', 30], ['Vacuuming', 24], ['Mowing the lawn', 20], ['Cleaning the bathroom', 16], ['Grocery shopping', 10]] },
-    { prompt: 'Name something people check before leaving the house.', answers: [['Keys', 32], ['Phone', 26], ['Wallet', 18], ['Whether the doors are locked', 14], ['Weather', 10]] }
+    {"prompt": "Which make of car are you putting forward?", "archive": {"date": "2026-11-22", "dive": 130, "number": 1}, "answers": []},
+    {"prompt": "Pick a brand that sells skincare products.", "archive": {"date": "2026-11-03", "dive": 111, "number": 3}, "answers": []},
+    {"prompt": "Which airline would you put on the departure board?", "archive": {"date": "2026-08-27", "dive": 43, "number": 2}, "answers": []},
+    {"prompt": "Which country’s English name contains the letter P?", "archive": {"date": "2026-11-20", "dive": 128, "number": 1}, "answers": []},
+    {"prompt": "Which anime would you pull from the MyAnimeList catalogue?", "archive": {"date": "2026-11-10", "dive": 118, "number": 4}, "answers": []},
+    {"prompt": "Which part of human anatomy is normally present just once in one person?", "archive": {"date": "2026-10-21", "dive": 98, "number": 5}, "answers": []},
+    {"prompt": "How would you cook or prepare eggs? Give a method or a named preparation.", "archive": {"date": "2026-09-23", "dive": 70, "number": 1}, "answers": []},
+    {"prompt": "What named pasta dish would you put on the menu?", "archive": {"date": "2026-10-28", "dive": 105, "number": 1}, "answers": []},
+    {"prompt": "Which dance step or move has a name of its own?", "archive": {"date": "2026-11-12", "dive": 120, "number": 5}, "answers": []},
+    {"prompt": "Which superhero can take to the air by flying?", "archive": {"date": "2026-11-03", "dive": 111, "number": 2}, "answers": []}
   ],
   gauntlet: [
     ['What is the capital of New Zealand?', 'Wellington'],
@@ -97,3 +97,16 @@ window.sampleGames = {
     ['Which ocean separates Australia’s west coast from Africa?', 'Indian Ocean']
   ]
 };
+
+window.previousSampleFamily = [
+  "Name something people forget to pack for a weekend away.",
+  "Name something people put on toast.",
+  "Name a reason someone might be late to a party.",
+  "Name something you’d find in the boot of a car.",
+  "Name something people buy at the cinema.",
+  "Name something you take to the beach.",
+  "Name something that makes a dog excited.",
+  "Name something people do while waiting for the kettle to boil.",
+  "Name a chore people put off until the weekend.",
+  "Name something people check before leaving the house."
+];

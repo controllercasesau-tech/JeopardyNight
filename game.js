@@ -18,9 +18,7 @@
       selected: null,
       showAnswer: false,
       tried: [],
-      revealed: [],
-      strikes: 0,
-      banked: null,
+      familyEntries: null,
       presented: false,
       judged: false,
       content,
@@ -32,8 +30,8 @@
 
   function clearPrompt(game) {
     Object.assign(game, {
-      clue: null, selected: null, showAnswer: false, tried: [], revealed: [],
-      strikes: 0, banked: null, presented: false, judged: false
+      clue: null, selected: null, showAnswer: false, tried: [],
+      familyEntries: null, presented: false, judged: false
     });
   }
 
@@ -80,31 +78,46 @@
     return true;
   }
 
-  function pool(game) {
-    return game.revealed.reduce((sum, index) => sum + game.content.family[game.current].answers[index][1], 0);
-  }
+  const rarityPoints = [0, 10, 15, 30, 60, 85, 100];
+  const answerKey = text => text.trim().normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/[’‘]/g, "'").replace(/\s+/gu, ' ');
 
-  function bank(game, id) {
-    if (game.stage !== 2 || !game.presented || game.banked !== null || !game.active.includes(id) || pool(game) === 0) return false;
-    game.scores[id] += pool(game);
-    game.banked = id;
-    return true;
-  }
-
-  function revealFamily(game, index, all = false) {
-    if (game.stage !== 2 || !game.presented || !game.content.family[game.current].answers[index]) return false;
-    if (all) {
-      game.revealed = game.content.family[game.current].answers.map((_, position) => position);
-    } else {
-      if (game.banked !== null || game.revealed.includes(index)) return false;
-      game.revealed.push(index);
+  function parseAnswerSheet(text) {
+    const answers = new Map();
+    for (const line of text.split(/\r?\n/u)) {
+      const match = line.match(/^(.+?)\s+[—–]\s+.+?\s+\((\d+)\)\s*$/u);
+      if (!match || !rarityPoints.slice(1).includes(Number(match[2]))) continue;
+      const key = answerKey(match[1]);
+      if (!answers.has(key)) answers.set(key, Number(match[2]));
     }
+    return answers;
+  }
+
+  function familyPointOptions(question) {
+    return [...new Set([...rarityPoints, ...(question.answers ?? []).map(([, points]) => points)])].sort((a, b) => a - b);
+  }
+
+  function scoreFamily(game, entries) {
+    if (game.stage !== 2 || !game.presented || game.familyEntries || entries.length !== game.active.length) return false;
+    const allowed = familyPointOptions(game.content.family[game.current]);
+    const byAnswer = new Map();
+    for (const { answer, points } of entries) {
+      if (typeof answer !== 'string' || answer.length > 160 || !allowed.includes(points) || (!answer.trim() && points)) return false;
+      const key = answerKey(answer);
+      if (byAnswer.has(key) && byAnswer.get(key) !== points) return false;
+      byAnswer.set(key, points);
+    }
+    game.familyEntries = entries.map(({ answer, points }, index) => {
+      const id = game.active[index];
+      game.scores[id] += points;
+      return { id, answer: answer.trim(), points };
+    });
     return true;
   }
 
   function nextPrompt(game) {
     const prompts = game.stage === 2 ? game.content.family : game.content.gauntlet;
-    if (game.stage < 2 || game.stage > 3 || !game.presented || game.current >= prompts.length - 1) return false;
+    if (game.stage < 2 || game.stage > 3 || !game.presented || (game.stage === 2 && !game.familyEntries) || game.current >= prompts.length - 1) return false;
     game.current += 1;
     clearPrompt(game);
     return true;
@@ -113,7 +126,7 @@
   const ranks = game => [...game.active].sort((a, b) => game.scores[b] - game.scores[a] || a - b);
 
   function advance(game, chosen) {
-    if (game.stage > 3 || game.clue) return false;
+    if (game.stage > 3 || game.clue || (game.stage === 2 && (game.current !== game.content.family.length - 1 || !game.familyEntries))) return false;
     if (game.stage > 0 && !game.active.includes(chosen)) return false;
     if (game.stage > 0) {
       game.results.push({
@@ -132,7 +145,7 @@
   }
 
   function audience(game) {
-    const { stage, active, selected, clue, current, presented, showAnswer, strikes, revealed } = game;
+    const { stage, active, selected, clue, current, presented, showAnswer } = game;
     const view = {
       stage, selected, phone: game.phone ? { ...game.phone, name: game.teams[game.phone.team].name } : null,
       teams: active.map(id => ({ ...game.teams[id], score: game.scores[id] }))
@@ -146,10 +159,10 @@
         view.question = { label: game.content.rounds[stage][clue.column].name, value: clue.wager ?? clue.value, bonus: clue.bonus, text: question, answer: showAnswer ? answer : '' };
       }
     } else if (stage === 2) {
-      const { prompt, answers } = game.content.family[current];
+      const { prompt } = game.content.family[current];
       view.position = current + 1;
       view.total = game.content.family.length;
-      if (presented) view.family = { prompt, strikes, points: pool(game), banked: game.banked, rows: answers.map((item, index) => revealed.includes(index) ? item : null) };
+      if (presented) view.family = { prompt, entries: game.familyEntries ?? null };
     } else if (stage === 3) {
       view.position = current + 1;
       view.total = game.content.gauntlet.length;
@@ -191,13 +204,23 @@
         }
         return [...entry];
       }),
-      family: requiredList(data?.family, 10, 10, 'Family Krillion').map((item, index) => ({
-        prompt: requiredText(item?.prompt, 'Family Krillion question ' + (index + 1)),
-        answers: requiredList(item.answers, 2, 6, 'Survey answers').map(([answer, points]) => {
-          if (!Number.isInteger(points) || points < 1 || points > 999) throw new Error('Survey points must be a whole number between 1 and 999.');
-          return [requiredText(answer, 'Survey answer', 65), points];
-        })
-      })),
+      family: requiredList(data?.family, 10, 10, 'Family Krillion').map((item, index) => {
+        const question = {
+          prompt: requiredText(item?.prompt, 'Family Krillion question ' + (index + 1)),
+          answers: requiredList(item.answers ?? [], 0, 999, 'Host answer key').map(([answer, points]) => {
+            if (!Number.isInteger(points) || points < 1 || points > 999) throw new Error('Answer points must be a whole number between 1 and 999.');
+            return [requiredText(answer, 'Answer', 160), points];
+          })
+        };
+        if (item.archive) {
+          const { date, dive, number } = item.archive;
+          if (!/^\d{4}-\d{2}-\d{2}$/u.test(date) || !Number.isInteger(dive) || dive < 1 || !Number.isInteger(number) || number < 1 || number > 7) {
+            throw new Error('Invalid Family Krillion archive reference.');
+          }
+          question.archive = { date, dive, number };
+        }
+        return question;
+      }),
       gauntlet: requiredList(data?.gauntlet, 5, 8, 'The Gauntlet').map((item, index) => pair(item, 'Gauntlet question ' + (index + 1)))
     };
   }
@@ -218,7 +241,7 @@
     return true;
   }
 
-  const api = { bonusFor, wager, startCall, titles, stages, clone, value, newGame, selectClue, closeClue, selectTeam, judge, pool, bank, revealFamily, nextPrompt, ranks, advance, audience, normalizeContent };
+  const api = { bonusFor, wager, startCall, titles, stages, clone, value, newGame, selectClue, closeClue, selectTeam, judge, scoreFamily, familyPointOptions, answerKey, parseAnswerSheet, nextPrompt, ranks, advance, audience, normalizeContent };
   if (typeof module !== 'undefined') module.exports = api;
   else window.Games = api;
 })();

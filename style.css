@@ -158,19 +158,6 @@ button.tile:active:not(:disabled) { transform: translateY(1px); }
 .judging { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; margin: .6rem 0; }
 .button.correct { background: #e0f5e9; color: #185a43; border-color: #c5e7d4; }
 .button.incorrect { background: #ffeded; color: #892c3c; border-color: #f2d2d8; }
-.survey-rows { display: grid; gap: .42rem; }
-.survey-row {
-  min-height: 46px; border-radius: 7px; padding: .3rem .58rem; background: #2b2459;
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .8rem; color: #e6dcff;
-}
-.survey-row strong { overflow-wrap: anywhere; line-height: 1.2; }
-.survey-row.flipped { background: #4937ac; color: #fff; }
-.survey-row.flipped b { color: var(--yellow); font-variant-numeric: tabular-nums; }
-.survey-index { background: #fff2; border-radius: 5px; padding: .1rem .48rem; font-weight: 750; }
-.survey-controls { display: grid; gap: .36rem; }
-.button.survey-option { display: flex; justify-content: space-between; width: 100%; text-align: left; }
-.survey-option span { overflow-wrap: anywhere; }
-.bank-step { display: grid; gap: .4rem; margin: .65rem 0; }
 .winner { text-align: center; display: grid; justify-items: center; gap: .65rem; padding: clamp(.6rem, 2vw, 1.6rem) 0; width: 100%; }
 .winner-icon { color: #34235a; background: var(--yellow); display: grid; place-items: center; width: 3rem; height: 3rem; border-radius: 14px; }
 .winner h2 { font-size: clamp(1.8rem, 6vw, 3.6rem); letter-spacing: -.055em; line-height: 1.14; overflow-wrap: anywhere; }
@@ -252,11 +239,6 @@ dialog::backdrop { background: #17142b9c; }
 .tv-wait p { color: #d9cfff; font-size: clamp(.92rem, 2.3vw, 1.7rem); }
 .tv-survey { width: min(100%, 1150px); }
 .tv-survey h2 { font-size: clamp(1.4rem, min(4.15vw, 7dvh), 4rem); line-height: 1.13; margin-bottom: .65rem; text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
-.tv-survey .survey-row { min-height: clamp(35px, 6.7dvh, 75px); font-size: clamp(.95rem, 3vw, 2.4rem); padding: .15rem .6rem; }
-.tv-survey footer { display: flex; justify-content: space-between; gap: .5rem; align-items: center; margin-top: .55rem; color: #e9dfff; font-weight: 700; font-size: clamp(.88rem, 1.9vw, 1.5rem); }
-.strike-slots { display: flex; gap: .34rem; }
-.strike-slots b { display: grid; place-items: center; width: 1.45em; height: 1.35em; border-radius: 5px; color: #fff6; background: #fff2; font-size: 1.4em; line-height: 1; }
-.strike-slots .hit { background: #c5465a; color: white; }
 .fullscreen { position: fixed; top: .55rem; right: .55rem; z-index: 5; background: #2a2347; color: #fff; border-color: #655787; min-height: 32px; padding: .3rem .55rem; font-size: .75rem; }
 .fullscreen:hover:not(:disabled) { background: #403461; }
 :fullscreen .fullscreen { opacity: 0; transition: opacity .2s; }
@@ -308,3 +290,17 @@ dialog::backdrop { background: #17142b9c; }
 @keyframes pulse-ring { 0%, 50% { box-shadow: 0 0 0 0 #ffdc7699; } 100% { box-shadow: 0 0 0 1.1rem transparent; } }
 @keyframes shake-phone { 0%, 32%, 100% { transform: rotate(0); } 8%, 24% { transform: rotate(-15deg); } 16% { transform: rotate(15deg); } }
 @media (prefers-reduced-motion: reduce) { .ring, .ring span { animation: none; } }
+
+.family-results { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .55rem; width: 100%; }
+.family-team { display: grid; gap: .45rem; align-content: start; min-width: 0; min-height: 6rem; border: 1px solid #6957a0; border-top: 4px solid var(--team); border-radius: 10px; background: #2e255c; color: white; padding: clamp(.55rem, 2vw, 1.6rem); overflow-wrap: anywhere; }
+.family-team span { color: #e0d6ff; font-weight: 680; }
+.family-team strong { font-size: clamp(1.05rem, 3.2vw, 2.5rem); line-height: 1.15; }
+.family-team b { color: var(--yellow); font-size: clamp(.95rem, 2.15vw, 1.7rem); }
+.family-instruction { margin-top: 1rem; text-align: center; color: #e0d6ff; font-size: clamp(.85rem, 1.8vw, 1.4rem); }
+.family-form, .family-sources { display: grid; gap: .55rem; }
+.family-sources { margin-bottom: .6rem; }
+.family-sources a { font-size: .9rem; color: #4d3dab; }
+.family-feedback { font-size: .82rem; color: var(--muted); }
+.family-score-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(5.5rem, .58fr); align-items: end; gap: .4rem; }
+.family-score-row select { font-size: .86rem; }
+@media (max-width: 500px) { .family-team { padding: .45rem; } .family-team span { font-size: .78rem; } }
