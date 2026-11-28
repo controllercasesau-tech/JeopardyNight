@@ -8,6 +8,11 @@
   function newGame(content, names, penalty = true) {
     return {
       stage: 0,
+      welcome: true,
+      estimate: null,
+      estimateCursor: 0,
+      openingTeam: null,
+      familyDeadline: null,
       teams: names.map((name, id) => ({ id, name })),
       scores: [0, 0, 0, 0],
       active: [0, 1, 2, 3],
@@ -31,13 +36,13 @@
   function clearPrompt(game) {
     Object.assign(game, {
       clue: null, selected: null, showAnswer: false, tried: [],
-      familyEntries: null, presented: false, judged: false
+      familyEntries: null, familyDeadline: null, presented: false, judged: false
     });
   }
 
   function selectClue(game, column, row) {
     const key = `${column}-${row}`;
-    if (game.stage > 1 || game.clue || game.used.includes(key)) return false;
+    if (game.stage > 1 || game.welcome || game.estimate || game.clue || game.used.includes(key)) return false;
     const [bonusColumn, bonusRow] = bonusFor(game.content, game.stage);
     const bonus = column === bonusColumn && row === bonusRow;
     game.clue = { column, row, key, value: value(game.stage, row), bonus };
@@ -97,8 +102,25 @@
     return [...new Set([...rarityPoints, ...(question.answers ?? []).map(([, points]) => points)])].sort((a, b) => a - b);
   }
 
-  function scoreFamily(game, entries) {
-    if (game.stage !== 2 || !game.presented || game.familyEntries || entries.length !== game.active.length) return false;
+  function familyRemaining(game, now = Date.now()) {
+    return Math.max(0, (game.familyDeadline ?? 0) - now);
+  }
+
+  function presentPrompt(game, now = Date.now()) {
+    if (game.stage < 2 || game.stage > 3 || game.presented || game.estimate || game.phone) return false;
+    game.presented = true;
+    if (game.stage === 2) game.familyDeadline = now + 30000;
+    return true;
+  }
+
+  function endFamilyTimer(game, now = Date.now()) {
+    if (game.stage !== 2 || !game.presented || game.familyEntries || game.phone || !familyRemaining(game, now)) return false;
+    game.familyDeadline = now;
+    return true;
+  }
+
+  function scoreFamily(game, entries, now = Date.now()) {
+    if (game.stage !== 2 || game.phone || familyRemaining(game, now) || !game.presented || game.familyEntries || entries.length !== game.active.length) return false;
     const allowed = familyPointOptions(game.content.family[game.current]);
     const byAnswer = new Map();
     for (const { answer, points } of entries) {
@@ -125,8 +147,67 @@
 
   const ranks = game => [...game.active].sort((a, b) => game.scores[b] - game.scores[a] || a - b);
 
+  function stageReady(game) {
+    return game.stage < 4 && !game.clue && !game.phone && !game.welcome &&
+      (game.stage !== 2 || (game.current === game.content.family.length - 1 && Boolean(game.familyEntries)));
+  }
+
+  function cutoffTeams(game) {
+    if (game.stage < 1 || !stageReady(game) || game.estimate) return [];
+    const scores = game.active.map(id => game.scores[id]);
+    const cutoff = game.stage === 3 ? Math.max(...scores) : Math.min(...scores);
+    return game.active.filter(id => game.scores[id] === cutoff);
+  }
+
+  function startJeopardy(game) {
+    if (game.stage !== 0 || !game.welcome || game.estimate) return false;
+    game.welcome = false;
+    return true;
+  }
+
+  function startEstimate(game, questions) {
+    if (game.estimate || game.phone || game.clue) return false;
+    const opening = game.stage === 0 && game.welcome;
+    const teams = opening ? [...game.active] : cutoffTeams(game);
+    if (teams.length < 2) return false;
+    const purpose = opening ? 'opening' : game.stage === 3 ? 'winner' : 'elimination';
+    const question = opening ? questions.opening : questions.ties[(game.estimateCursor ?? 0) % questions.ties.length];
+    game.estimate = { purpose, teams, ...question, result: null };
+    if (!opening) game.estimateCursor = (game.estimateCursor ?? 0) + 1;
+    return true;
+  }
+
+  function revealEstimate(game, guesses) {
+    const estimate = game.estimate;
+    if (!estimate || estimate.result || guesses.length !== estimate.teams.length ||
+        guesses.some(guess => !Number.isSafeInteger(guess) || guess < 0)) return false;
+    const rows = estimate.teams.map((id,index) => ({ id, guess: guesses[index], distance: Math.abs(guesses[index] - estimate.target) }));
+    rows.sort((left,right) => left.distance - right.distance);
+    const boundary = estimate.purpose === 'elimination' ? rows.at(-1).distance : rows[0].distance;
+    estimate.result = { rows, deciding: rows.filter(row => row.distance === boundary).map(row => row.id) };
+    return true;
+  }
+
+  function continueEstimate(game, questions) {
+    const estimate = game.estimate;
+    if (!estimate?.result) return false;
+    const contenders = estimate.result.deciding;
+    if (contenders.length > 1) {
+      const index = game.estimateCursor ?? 0;
+      game.estimate = { purpose: estimate.purpose, teams: contenders, ...questions.ties[index % questions.ties.length], result: null };
+      game.estimateCursor = index + 1;
+      return true;
+    }
+    game.estimate = null;
+    if (estimate.purpose === 'opening') {
+      game.openingTeam = contenders[0];
+      return startJeopardy(game);
+    }
+    return advance(game, contenders[0]);
+  }
+
   function advance(game, chosen) {
-    if (game.stage > 3 || game.clue || (game.stage === 2 && (game.current !== game.content.family.length - 1 || !game.familyEntries))) return false;
+    if (!stageReady(game) || game.estimate) return false;
     if (game.stage > 0 && !game.active.includes(chosen)) return false;
     if (game.stage > 0) {
       game.results.push({
@@ -150,7 +231,20 @@
       stage, selected, phone: game.phone ? { ...game.phone, name: game.teams[game.phone.team].name } : null,
       teams: active.map(id => ({ ...game.teams[id], score: game.scores[id] }))
     };
+    if (game.estimate) {
+      const { purpose, teams, prompt, target, explanation, result } = game.estimate;
+      view.estimate = { purpose, teams, prompt };
+      if (result) Object.assign(view.estimate, { target, explanation, ...result });
+      return view;
+    }
+    if (stage === 0 && game.welcome) {
+      view.welcome = true;
+      return view;
+    }
     if (stage < 2) {
+      if (stage === 0 && !clue && !game.used.length && game.openingTeam != null) {
+        view.openingTeam = game.teams[game.openingTeam].name;
+      }
       view.board = { categories: game.content.rounds[stage].map(category => category.name), used: [...game.used] };
       if (clue?.bonus && clue.wager === undefined) {
         view.bonusPending = true;
@@ -162,7 +256,7 @@
       const { prompt } = game.content.family[current];
       view.position = current + 1;
       view.total = game.content.family.length;
-      if (presented) view.family = { prompt, entries: game.familyEntries ?? null };
+      if (presented) view.family = { prompt, entries: game.familyEntries ?? null, deadline: game.familyDeadline ?? null };
     } else if (stage === 3) {
       view.position = current + 1;
       view.total = game.content.gauntlet.length;
@@ -174,6 +268,11 @@
       const result = game.results.at(-1);
       view.winner = game.teams[result.winner].name;
       view.results = game.results.map(item => ({ title: item.title, teams: item.scores.map(({ id, score }) => ({ ...game.teams[id], score })) }));
+      view.placements = [
+        result.winner,
+        ...result.scores.filter(team => team.id !== result.winner).map(team => team.id),
+        ...game.results.slice(0, -1).reverse().map(item => item.eliminated)
+      ].map(id => game.teams[id]);
     }
     return view;
   }
@@ -235,13 +334,20 @@
 
   function startCall(game, team, now = Date.now()) {
     game.callsUsed ??= [];
-    if (game.stage > 3 || game.phone || !game.active.includes(team) || game.callsUsed.includes(team)) return false;
+    if (game.stage > 1 || game.welcome || game.estimate || game.phone || !game.active.includes(team) || game.callsUsed.includes(team)) return false;
     game.callsUsed.push(team);
     game.phone = { team, ends: now + 60000 };
     return true;
   }
 
-  const api = { bonusFor, wager, startCall, titles, stages, clone, value, newGame, selectClue, closeClue, selectTeam, judge, scoreFamily, familyPointOptions, answerKey, parseAnswerSheet, nextPrompt, ranks, advance, audience, normalizeContent };
+  function endCall(game) {
+    if (!game.phone) return false;
+    game.phone = null;
+    return true;
+  }
+
+  const api = { bonusFor, wager, startCall, endCall, startJeopardy, startEstimate, revealEstimate, continueEstimate,
+    cutoffTeams, presentPrompt, endFamilyTimer, familyRemaining, titles, stages, clone, value, newGame, selectClue, closeClue, selectTeam, judge, scoreFamily, familyPointOptions, answerKey, parseAnswerSheet, nextPrompt, ranks, advance, audience, normalizeContent };
   if (typeof module !== 'undefined') module.exports = api;
   else window.Games = api;
 })();

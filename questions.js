@@ -110,3 +110,20 @@ window.previousSampleFamily = [
   "Name a chore people put off until the weekend.",
   "Name something people check before leaving the house."
 ];
+
+window.estimationQuestions = {
+  opening: {
+    prompt: 'About how many standard 375 mL cans of water would it take to fill a 25-metre swimming pool?',
+    target: 1333333,
+    explanation: 'Assume the pool is 12.5 metres wide and 1.6 metres deep on average. That gives 500,000 litres. Divide by 0.375 litres per can and round to the nearest whole can.'
+  },
+  ties: [
+    { prompt: 'You’re paving a 5 km footpath in one row. If each tile is 12 cm long and there are no gaps, about how many tiles do you need?', target: 41667, explanation: '5 km is 500,000 cm. Divide by 12 cm and round to the nearest whole tile.' },
+    { prompt: 'A city has 2.1 million people. If each person uses a metre of dental floss a week, how many kilometres of floss would they use in 52 weeks?', target: 109200, explanation: '2,100,000 × 52 metres gives 109,200,000 metres, or 109,200 km.' },
+    { prompt: 'If each person in a crowd of 57,500 finishes a 600 mL bottle of water at a game, how many litres do they drink altogether?', target: 34500, explanation: '57,500 × 0.6 litres gives 34,500 litres.' },
+    { prompt: 'A jar holds 290 jelly beans. About how many jars would you need for two million jelly beans? Round to the nearest whole jar.', target: 6897, explanation: '2,000,000 ÷ 290 is about 6,896.55, so the benchmark is 6,897 jars.' },
+    { prompt: 'A pedestrian bridge carries an average of 840 people an hour for 14 hours a day. How many crossings would it see in a 31-day month?', target: 364560, explanation: '840 × 14 × 31 gives 364,560 crossings.' },
+    { prompt: 'A stack of 200 cards is 6.4 cm high. How many cards would make a 324-metre tower?', target: 1012500, explanation: 'Each card is 0.032 cm thick. Divide 32,400 cm by 0.032 cm for 1,012,500 cards.' },
+    { prompt: 'How many seconds are in 19 days, 7 hours and 40 minutes?', target: 1669200, explanation: '19 × 86,400 + 7 × 3,600 + 40 × 60 gives 1,669,200 seconds.' }
+  ]
+};

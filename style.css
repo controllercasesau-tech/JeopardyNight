@@ -304,3 +304,66 @@ dialog::backdrop { background: #17142b9c; }
 .family-score-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(5.5rem, .58fr); align-items: end; gap: .4rem; }
 .family-score-row select { font-size: .86rem; }
 @media (max-width: 500px) { .family-team { padding: .45rem; } .family-team span { font-size: .78rem; } }
+
+.score-actions { display: flex; flex-wrap: wrap; gap: .35rem; justify-content: flex-end; }
+.leaderboard { list-style: none; display: grid; gap: .5rem; width: min(100%, 46rem); margin: .25rem 0; padding: 0; }
+.leaderboard li { display: grid; grid-template-columns: 3.4em minmax(0,1fr); align-items: center; gap: .6rem; border-radius: 10px; border-left: 4px solid var(--team); background: #f4effd; padding: .55em .7em; text-align: left; overflow-wrap: anywhere; }
+.leaderboard-place { font-weight: 820; letter-spacing: .02em; }
+.finale-tv { position: relative; isolation: isolate; overflow: hidden; border-radius: 24px; padding: clamp(.6rem, 2.6dvh, 2rem); background: radial-gradient(ellipse at 50% 21%, #694b9f 0%, #2e2453 53%, #211a3b 100%); }
+.tv-layout .finale-tv h2 { font-size: clamp(1.7rem, 5.2dvh, 4rem); }
+.finale-tv .leaderboard { width: min(100%, 56rem); gap: clamp(.28rem,.72dvh,.75rem); }
+.finale-tv .leaderboard li { background: #3e3269; color: #fff; font-size: clamp(1rem, 3.05dvh, 2rem); opacity: 0; transform: translateY(14px); animation: leaderboard-in .38s ease-out var(--reveal) forwards; }
+.finale-tv .leaderboard li:first-child { background: #ffe18a; color: #231b39; border-color: #fff4cb; }
+.finale-champion { display: grid; gap: .2em; color: var(--yellow); opacity: 0; animation: leaderboard-in .45s ease-out 2.7s forwards; }
+.finale-champion span { font-weight: 700; font-size: clamp(.85rem, 2dvh, 1.35rem); }
+.finale-champion strong { font-size: clamp(1.65rem, 5.25dvh, 4.2rem); line-height: 1.05; overflow-wrap: anywhere; }
+.finale-confetti { pointer-events: none; overflow: hidden; position: absolute; inset: 0; z-index: -1; }
+.finale-confetti i { position: absolute; left: var(--x); top: -.9rem; width: 8px; height: 13px; border-radius: 2px; background: var(--spark); opacity: 0; animation: finale-spark var(--fall) linear 2.7s 1; }
+@keyframes leaderboard-in { to { opacity: 1; transform: translateY(0); } }
+@keyframes finale-spark { 8%, 76% { opacity: .82; } to { opacity: 0; transform: translate(var(--drift),75dvh) rotate(425deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .finale-tv .leaderboard li, .finale-champion { opacity: 1; transform: none; animation: none; }
+  .finale-confetti { display: none; }
+}
+
+.welcome-screen, .estimate-screen {
+  width: 100%; text-align: center; border-radius: 21px;
+  background: radial-gradient(ellipse at 50% 9%, #654b9f, #302653 66%, #211a3b);
+  color: #fff; padding: clamp(.8rem, 3vw, 3.5rem); display: grid; justify-items: center; gap: .7rem;
+}
+.welcome-screen .brand-mark { width: clamp(2.55rem, 7vw, 5.5rem); height: auto; aspect-ratio: 1; font-size: clamp(1.6rem, 4vw, 3.8rem); }
+.welcome-screen h2 { font-size: clamp(2rem, 6vw, 6.4rem); letter-spacing: -.055em; line-height: 1.08; color: var(--yellow); }
+.welcome-screen > p, .estimate-screen > p { color: #f3eaff; }
+.welcome-teams { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
+.welcome-teams article { display: flex; align-items: center; gap: .6rem; text-align: left; padding: .65rem .7rem; min-width: 0; border-radius: 11px; background: #392e62; border-left: 5px solid var(--team); }
+.welcome-teams article span { display: grid; place-items: center; width: 2rem; aspect-ratio: 1; color: #201b32; background: #f1e8ff; border-radius: 50%; font-weight: 850; flex: none; }
+.welcome-teams strong { overflow-wrap: anywhere; line-height: 1.13; }
+.tv-layout .welcome-teams strong { font-size: clamp(1rem, 3vw, 2.5rem); }
+.tv-layout .welcome-teams article span { width: clamp(2rem, 4vw, 4.5rem); font-size: clamp(.95rem, 2vw, 1.55rem); }
+.welcome-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .8rem; }
+.estimate-screen h2 { font-size: clamp(1.14rem, 3.6vw, 2.6rem); max-width: 34ch; line-height: 1.12; text-wrap: balance; }
+.tv-layout .estimate-screen h2 { font-size: clamp(1.35rem, min(4.5vw, 6dvh), 4rem); }
+.estimate-screen .eyebrow { color: var(--yellow); }
+.estimate-contenders { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; }
+.estimate-contenders span { color: #fff; border-left: 3px solid var(--team); background: #463a70; border-radius: 6px; padding: .28em .65em; font-weight: 725; overflow-wrap: anywhere; }
+.estimate-result { width: min(100%, 46rem); display: grid; gap: .5rem; }
+.estimate-target { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: .45em; }
+.estimate-target strong { color: var(--yellow); font-size: clamp(1.25rem, 4.4dvh, 2.8rem); }
+.estimate-result ol { margin: 0; padding: 0; list-style: none; display: grid; gap: .32rem; }
+.estimate-result li { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,.7fr) minmax(0,.65fr); align-items: center; gap: .4rem; text-align: left; border-radius: 7px; background: #463a70; padding: .32em .6em; overflow-wrap: anywhere; }
+.estimate-status { color: var(--yellow); font-weight: 750; }
+.estimate-fields { display: grid; gap: .5rem; margin-bottom: .55rem; }
+#estimate-form { margin-bottom: .55rem; }
+.opener-note { color: #4c32ae; font-weight: 800; background: #f0eaff; margin-bottom: .5rem; padding: .35rem .6rem; border-radius: 7px; }
+.tv-layout .opener-note { justify-self: start; background: #463a70; color: #fff; margin-bottom: .25rem; }
+.family-clock { display: grid; justify-items: center; gap: .25rem; padding: .5rem; border-radius: 11px; background: #f3edff; color: #342359; }
+.family-clock > strong { font-variant-numeric: tabular-nums; font-size: clamp(1.55rem, 6vw, 3.15rem); line-height: 1.1; }
+.family-clock > span { font-size: .95rem; font-weight: 680; }
+.family-clock.expired { background: #ffe391; color: #281b35; }
+.tv-layout .family-clock { padding: clamp(.65rem, 4dvh, 2.6rem); }
+.tv-layout .family-clock:not(.expired) { background: #42336e; color: #fff; }
+.tv-layout .family-clock > strong { font-size: clamp(2.2rem, 10dvh, 7rem); }
+.tv-layout .family-clock > span { font-size: clamp(1rem, 2.4dvh, 1.75rem); }
+.family-form { padding: 0; border: 0; margin: 0; min-width: 0; }
+.family-form:disabled { opacity: .72; }
+.family-clock button[hidden] { display: none; }

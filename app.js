@@ -69,7 +69,29 @@
       if (pickup) pickup.disabled = true;
     }
   }
-  setInterval(tickPhone, 100);
+  function familyClock(deadline, host = false) {
+    if (deadline == null) return '';
+    return '<div class="family-clock" data-family-deadline="' + deadline + '"><strong></strong><span></span>' +
+      (host ? button('Pens down now', 'family-stop', { variant: 'quiet' }) : '') + '</div>';
+  }
+
+  function tickClocks() {
+    tickPhone();
+    for (const clock of app.querySelectorAll('[data-family-deadline]')) {
+      const seconds = Math.max(0, Math.ceil((Number(clock.dataset.familyDeadline) - Date.now()) / 1000));
+      const readout = clock.querySelector('strong');
+      const label = clock.querySelector('span');
+      readout.textContent = seconds ? '0:' + String(seconds).padStart(2, '0') : 'Pens down';
+      label.textContent = seconds ? 'Write one answer per team' : 'Answers are locked';
+      clock.classList.toggle('expired', !seconds);
+      const early = clock.querySelector('button');
+      if (early) early.hidden = !seconds;
+      const scoring = app.querySelector('[data-family-scoring]');
+      if (scoring) scoring.disabled = seconds > 0;
+    }
+  }
+  setInterval(tickClocks, 100);
+
 
   function makeBoard(round, stage, used, interactive) {
     return '<div class="board ' + (interactive ? 'board-host' : 'board-tv') + '">' + round.map((name, column) =>
@@ -105,13 +127,54 @@
       '</section>';
   }
 
-  function summary(results, winner) {
+  function summary(view, animate = false) {
+    const { results, winner, placements = [] } = view;
+    const places = ['1st', '2nd', '3rd', '4th'];
+    const leaderboard = '<ol class="leaderboard" aria-label="Final placing">' + placements.map((team,index) =>
+      '<li style="--reveal:' + ((placements.length - 1 - index) * .68 + .22) + 's;--team:' + colors[team.id] + '">' +
+      '<span class="leaderboard-place">' + places[index] + '</span><strong>' + safe(team.name) + '</strong></li>'
+    ).join('') + '</ol>';
+    if (animate) {
+      const confetti = Array.from({ length: 24 }, (_, index) =>
+        '<i style="--x:' + ((index * 37 + 7) % 100) + '%;--fall:' + (2.1 + (index % 8) * .17) +
+          's;--drift:' + ((index % 2 ? -1 : 1) * (32 + (index % 5) * 15)) + 'px;--spark:' +
+          ['#ffd86b','#9d7eff','#fa829c','#79e8d2'][index % 4] + '"></i>').join('');
+      return '<section class="winner finale-tv"><div class="finale-confetti" aria-hidden="true">' + confetti +
+        '</div><div class="winner-icon">' + logos.trophy + '</div><h2>Final leaderboard</h2>' + leaderboard +
+        '<p class="finale-champion"><span>Games Night champions</span><strong>' + safe(winner) + '</strong></p></section>';
+    }
     return '<section class="winner"><div class="winner-icon">' + logos.trophy + '</div><p class="eyebrow">Games Night champions</p><h2>' + safe(winner) +
-      '</h2><div class="final-results">' + [...results].reverse().map(result =>
+      '</h2>' + leaderboard + '<div class="final-results">' + [...results].reverse().map(result =>
         '<article><h3>' + safe(result.title) + '</h3>' + result.teams.map(team =>
           '<div><span>' + safe(team.name) + '</span><strong>' + number(team.score) + '</strong></div>'
         ).join('') + '</article>'
       ).join('') + '</div></section>';
+  }
+
+  function welcomeScreen(teams) {
+    return '<section class="welcome-screen"><div class="brand-mark">G</div><h2>Games Night</h2>' +
+      '<p>Meet the teams</p><div class="welcome-teams">' + teams.map(team =>
+        '<article ' + tone(team.id) + '><span>' + safe(initials(team.name)) + '</span><strong>' + safe(team.name) + '</strong></article>'
+      ).join('') + '</div></section>';
+  }
+
+  function estimateScreen(view) {
+    const estimate = view.estimate;
+    const teamName = id => view.teams.find(team => team.id === id)?.name;
+    const title = estimate.purpose === 'opening' ? 'Who picks first?' : 'Score tiebreaker';
+    const description = estimate.purpose === 'elimination' ?
+      'Closest guesses stay in. The furthest team is eliminated.' : 'Closest guess wins.';
+    return '<section class="estimate-screen"><p class="eyebrow">' + title + '</p><h2>' + safe(estimate.prompt) + '</h2>' +
+      (estimate.rows ? '<div class="estimate-result"><p class="estimate-target"><span>Benchmark</span><strong>' + number(estimate.target) +
+        '</strong></p><p>' + safe(estimate.explanation) + '</p><ol aria-label="Guesses ordered by distance">' +
+        estimate.rows.map(row => '<li><strong>' + safe(teamName(row.id)) + '</strong><span>' + number(row.guess) +
+          '</span><small>' + number(row.distance) + ' away</small></li>').join('') + '</ol>' +
+        (estimate.deciding.length > 1 ? '<p class="estimate-status">Same distance. Another question for ' +
+          safe(estimate.deciding.map(teamName).join(', ')) + '.</p>' :
+          '<p class="estimate-status">' + safe(teamName(estimate.deciding[0])) + (estimate.purpose === 'opening' ?
+            ' picks the first clue.' : estimate.purpose === 'elimination' ? ' is eliminated.' : ' wins the Gauntlet.') + '</p>') + '</div>' :
+        '<p>' + description + '</p><div class="estimate-contenders">' + estimate.teams.map(id =>
+          '<span ' + tone(id) + '>' + safe(teamName(id)) + '</span>').join('') + '</div>') + '</section>';
   }
 
   if (presenter) {
@@ -135,39 +198,49 @@
     });
     app.append(frame, fullscreen);
 
+    let finaleSignature;
     function render(view) {
       if (!view) {
         frame.innerHTML = '<section class="tv-wait"><div class="brand-mark">G</div><h1>Games Night</h1><p>Waiting for the host to open the game.</p></section>';
         return;
       }
       const stage = view.stage;
-      const subtitle = stage < 2 ? 'Round ' + (stage + 1) : view.total ? 'Question ' + view.position + ' of ' + view.total : '';
+      const signature = stage === 4 ? JSON.stringify(view.placements ?? [view.winner]) : undefined;
+      if (stage === 4 && signature === finaleSignature) return;
+      finaleSignature = signature;
+      const subtitle = view.welcome || view.estimate ? '' : stage < 2 ? 'Round ' + (stage + 1) : view.total ? 'Question ' + view.position + ' of ' + view.total : '';
       let body;
       if (stage === 4) {
-        body = summary(view.results, view.winner);
+        body = summary(view, true);
       } else if (view.phone) {
         body = phoneCard(view.phone, false);
+      } else if (view.estimate) {
+        body = estimateScreen(view);
+      } else if (view.welcome) {
+        body = welcomeScreen(view.teams);
       } else if (view.bonusPending) {
         body = '<section class="tv-wait"><h2>Bonus clue</h2><p>Place your wager.</p></section>';
       } else if (view.question) {
         body = questionCard(view.question, stage);
       } else if (view.board) {
-        body = makeBoard(view.board.categories, stage, view.board.used, false);
+        body = (view.openingTeam ? '<p class="opener-note">' + safe(view.openingTeam) + ' picks the first clue</p>' : '') +
+          makeBoard(view.board.categories, stage, view.board.used, false);
       } else if (view.family) {
         const family = view.family;
-        body = '<section class="tv-survey"><h2>' + safe(family.prompt) + '</h2>' + familyBoard(view.teams, family.entries) +
-          (family.entries ? '' : '<p class="family-instruction">Each team writes down one answer.</p>') + '</section>';
+        body = '<section class="tv-survey"><h2>' + safe(family.prompt) + '</h2>' + (family.entries ?
+          familyBoard(view.teams, family.entries) : familyClock(family.deadline) ||
+          '<p class="family-instruction">Each team writes down one answer.</p>') + '</section>';
       } else {
         body = '<section class="tv-wait"><h2>Get ready</h2><p>Question ' + view.position + ' of ' + view.total + '</p></section>';
       }
 
-      frame.innerHTML = '<header class="tv-heading"><div class="brand-mark">G</div><h1>' + (engine.titles[stage] ?? 'Games Night') +
+      frame.innerHTML = '<header class="tv-heading"><div class="brand-mark">G</div><h1>' + (view.welcome ? 'Welcome' : view.estimate ? 'Closest wins' : engine.titles[stage] ?? 'Games Night') +
         '</h1>' + (subtitle ? '<span>' + subtitle + '</span>' : '') + '</header><div class="tv-body">' + body + '</div>' +
-        (stage < 4 ? '<footer class="tv-scores">' + view.teams.map(team =>
+        (stage < 4 && !view.welcome && !view.estimate ? '<footer class="tv-scores">' + view.teams.map(team =>
           '<div class="tv-team' + (view.selected === team.id ? ' is-selected' : '') + '" ' + tone(team.id) + '><span>' + safe(team.name) +
           '</span><strong>' + number(team.score) + '</strong>' + (view.selected === team.id ? '<small>Buzzed in</small>' : '') + '</div>'
         ).join('') + '</footer>' : '');
-      tickPhone();
+      tickClocks();
     }
 
     render(read(displayKey, null));
@@ -183,14 +256,18 @@
 
   const saved = read(hostKey, null);
   let state = saved?.game ?? engine.newGame(engine.clone(window.sampleGames), ['Team 1', 'Team 2', 'Team 3', 'Team 4']);
-  function upgradeFamily(game) {
+  function upgradeState(game) {
+    if (game.stage > 1 && game.phone) game.phone = null;
+    if (game.welcome === undefined) {
+      game.welcome = game.stage === 0 && !game.clue && !game.used.length && game.scores.every(score => score === 0);
+    }
     const questions = game.content.family;
     if (game.stage < 2 && questions.every((item, index) => item.prompt === window.previousSampleFamily[index])) {
       game.content.family = engine.clone(window.sampleGames.family);
     }
     return game;
   }
-  upgradeFamily(state);
+  upgradeState(state);
   const uploadedSheets = new Map();
   const builtInSheets = new Map();
   const sheetKey = question => JSON.stringify([
@@ -198,9 +275,9 @@
   ]);
 
   function builtInSheet(key) {
-    const text = window.familyKrillionBanks?.[key];
-    if (!text) return undefined;
-    if (!builtInSheets.has(key)) builtInSheets.set(key, engine.parseAnswerSheet(text));
+    const entry = window.familyKrillionBanks?.[key];
+    if (!entry) return undefined;
+    if (!builtInSheets.has(key)) builtInSheets.set(key, { count: entry.count, lookup: engine.parseAnswerSheet(entry.text) });
     return builtInSheets.get(key);
   }
 
@@ -244,9 +321,9 @@
   function undo() {
     if (!history.length) return;
     const callsUsed = state.callsUsed;
-    state = upgradeFamily(history.pop());
+    state = upgradeState(history.pop());
     state.callsUsed = callsUsed;
-    state.phone = null;
+    engine.endCall(state);
     message = 'Last action undone.';
     persist();
     render();
@@ -263,7 +340,8 @@
   function rankings() {
     return '<aside class="card scores-card"><div class="card-heading"><div><h2>Scoreboard</h2><p>' +
       state.active.length + ' teams ' + (state.stage === 4 ? 'in the finale' : 'in play') + '</p></div>' +
-      button('Adjust', 'score-modal', { variant: 'quiet', disabled: state.stage === 4 }) + '</div>' +
+      '<div class="score-actions">' + button('Rename teams', 'rename-modal', { variant: 'quiet' }) +
+      button('Adjust', 'score-modal', { variant: 'quiet', disabled: state.stage === 4 }) + '</div></div>' +
       '<div class="team-list">' + engine.ranks(state).map(id =>
         '<div class="score-team" ' + tone(id) + '><span class="team-avatar">' + safe(initials(state.teams[id].name)) +
         '</span><span class="team-name">' + safe(state.teams[id].name) + '</span><span class="team-points">' + number(state.scores[id]) + '</span></div>'
@@ -276,13 +354,20 @@
 
   function currentPanel(view) {
     const stage = state.stage;
-    if (stage === 4) return summary(view.results, view.winner);
+    if (stage === 4) return summary(view);
+    if (view.estimate) return estimateScreen(view);
+    if (view.welcome) {
+      return welcomeScreen(view.teams) + '<div class="welcome-actions">' +
+        button('Play opening estimate', 'estimate-start', { variant: 'primary' }) +
+        button('Start Jeopardy', 'skip-opening', { variant: 'quiet' }) + '</div>';
+    }
     if (stage < 2) {
       if (view.bonusPending) return '<div class="prompt-preview"><p class="eyebrow">Bonus clue</p><h3>Set a team’s wager before revealing the clue.</h3></div>';
       if (state.clue) return questionCard(view.question, stage);
       const remaining = 25 - state.used.length;
       return '<div class="card-heading"><div><h2>Clue board</h2><p>Select a point value to put the clue on TV.</p></div><span class="count">' +
-        remaining + ' / 25 left</span></div>' + makeBoard(view.board.categories, stage, view.board.used, true);
+        remaining + ' / 25 left</span></div>' + (view.openingTeam ? '<p class="opener-note">' +
+        safe(view.openingTeam) + ' picks the first clue</p>' : '') + makeBoard(view.board.categories, stage, view.board.used, true);
     }
     const total = stage === 2 ? state.content.family.length : state.content.gauntlet.length;
     const heading = '<div class="card-heading"><div><h2>Question ' + (state.current + 1) +
@@ -293,8 +378,9 @@
     const prompt = stage === 2 ? state.content.family[state.current].prompt : state.content.gauntlet[state.current][0];
     return heading + '<div class="prompt-preview"><span class="eyebrow">' + (state.presented ? 'Live on TV' : 'Up next') +
       '</span><h3>' + safe(prompt) + '</h3>' +
-      (!state.presented ? button('Show on TV', 'present', { variant: 'primary' }) : '') + '</div>' +
-      (stage === 2 && state.presented ? familyBoard(view.teams, view.family.entries) : '');
+      (!state.presented ? button(stage === 2 ? 'Show question & start 30s' : 'Show on TV', 'present', { variant: 'primary' }) : '') + '</div>' +
+      (stage === 2 && view.family ? view.family.entries ? familyBoard(view.teams, view.family.entries) :
+        familyClock(view.family.deadline, true) : '');
   }
 
   function teamButtons() {
@@ -330,7 +416,7 @@
     const uploaded = uploadedSheets.get(key);
     const builtIn = uploaded ? undefined : builtInSheet(key);
     const status = uploaded ? number(uploaded.size) + ' lookup terms from your answer sheet.' :
-      builtIn ? 'Built-in answer bank active · ' + number(builtIn.size) + ' lookup terms.' :
+      builtIn ? number(builtIn.count) + ' distinct answers · ' + number(builtIn.lookup.size) + ' entries including aliases.' :
         'Enter points yourself or load a scored answer sheet.';
     return '<div class="family-sources">' + link +
       '<p class="family-feedback" role="status">' + status + '</p>' +
@@ -346,13 +432,14 @@
     const options = engine.familyPointOptions(question);
     return '<section class="card control-card"><div class="card-heading"><div><h2>Score all three teams</h2><p>Collect all three answers before revealing scores.</p></div></div>' +
       familySource(question) +
-      '<form id="family-form" class="family-form">' + state.active.map(id =>
+      '<form id="family-form"><fieldset class="family-form" data-family-scoring' +
+      (engine.familyRemaining(state) > 0 ? ' disabled' : '') + '>' + state.active.map(id =>
         '<div class="family-score-row"><label class="field"><span>' + safe(state.teams[id].name) + '</span><input name="answer-' + id +
         '" placeholder="Team answer" maxlength="160" autocomplete="off"></label><label class="field"><span>Points</span><select name="points-' + id +
         '" required><option value="">Set</option>' + options.map(points =>
           '<option value="' + points + '">' + points + (points === 0 ? ' · Pass / invalid' : points === 60 ? ' · Valid unlisted' : '') + '</option>'
         ).join('') + '</select></label></div>'
-      ).join('') + '<button type="submit" class="button primary wide">Reveal all three scores</button></form></section>';
+      ).join('') + '<button type="submit" class="button primary wide">Reveal all three scores</button></fieldset></form></section>';
   }
 
   function fillFamilyScore(input) {
@@ -363,7 +450,7 @@
     const uploaded = uploadedSheets.get(source);
     const match = uploaded?.get(key) ??
       question.answers?.find(([answer]) => engine.answerKey(answer) === key)?.[1] ??
-      (uploaded ? undefined : builtInSheet(source)?.get(key));
+      (uploaded ? undefined : builtInSheet(source)?.lookup.get(key));
     points.value = match ?? '';
   }
 
@@ -393,6 +480,21 @@
   });
 
   app.addEventListener('submit', event => {
+    if (event.target.id === 'estimate-form') {
+      event.preventDefault();
+      const values = new FormData(event.target);
+      const guesses = state.estimate?.teams.map(id => {
+        const raw = String(values.get('guess-' + id) ?? '').trim();
+        return raw ? Number(raw) : NaN;
+      });
+      if (!guesses) return;
+      change(game => {
+        if (engine.revealEstimate(game, guesses)) return true;
+        app.querySelector('#estimate-error').textContent = 'Enter a whole number for every team.';
+        return false;
+      });
+      return;
+    }
     if (event.target.id !== 'family-form') return;
     event.preventDefault();
     const values = new FormData(event.target);
@@ -407,7 +509,23 @@
     });
   });
 
+  function estimateControls() {
+    const estimate = state.estimate;
+    const next = estimate.result?.deciding.length > 1 ? 'Ask another question' :
+      estimate.purpose === 'opening' ? 'Start Jeopardy' : 'Confirm result';
+    return '<section class="card control-card"><div class="card-heading"><div><h2>Estimation round</h2><p>' +
+      (estimate.result ? 'The benchmark and every guess are on TV.' : 'Collect one whole-number guess from each team.') +
+      '</p></div></div>' + (estimate.result ? button(next, 'estimate-continue', { variant: 'primary wide' }) :
+        '<form id="estimate-form"><div class="estimate-fields">' + estimate.teams.map(id =>
+          '<label class="field"><span>' + safe(state.teams[id].name) + '</span><input name="guess-' + id +
+          '" type="number" min="0" max="9007199254740991" step="1" required></label>'
+        ).join('') + '</div><p id="estimate-error" class="family-feedback" role="alert"></p>' +
+        '<button type="submit" class="button primary wide">Reveal benchmark &amp; guesses</button></form>') +
+      button('Cancel estimate', 'estimate-cancel', { variant: 'quiet wide' }) + '</section>';
+  }
+
   function hostControls() {
+    if (state.estimate) return estimateControls();
     if (state.clue?.bonus && state.clue.wager === undefined) {
       return '<section class="card control-card"><div class="card-heading"><div><h2>Bonus wager</h2><p>Choose the team playing the bonus.</p></div></div>' +
         button('Set wager', 'wager-modal', { variant: 'primary wide' }) +
@@ -424,6 +542,7 @@
   function render() {
     const stage = state.stage;
     const view = engine.audience(state);
+    const title = view.welcome ? 'Welcome' : view.estimate ? 'Closest wins' : engine.titles[stage] ?? 'Games Night';
     app.innerHTML = '<header class="topbar"><div class="top-inner"><div class="brand"><span class="brand-mark">G</span><div><strong>Games Night</strong>' +
       '<small>Host console</small></div></div><div class="top-actions">' +
       button(logos.edit + ' Setup & questions', 'setup', { variant: 'top-quiet' }) +
@@ -434,22 +553,23 @@
         '</b><span>' + name + '</span></span>').join('') + '</nav>' +
       '<header class="hero stage-' + stage + '"><div class="hero-info"><span class="eyebrow">' +
       (stage === 4 ? 'Final standings' : stage === 0 ? 'Round 1 of 2' : stage === 1 ? 'Round 2 of 2' : stage === 2 ? 'Three teams' : 'Head to head') +
-      '</span><h1>' + (engine.titles[stage] ?? 'Games Night') + '</h1><p>' +
-      ['Four teams on the board. Scores carry into round two.', 'The lowest-scoring team is eliminated after this round.',
-        'All three teams answer. Rarer valid answers earn more points.', 'Two teams face off for the win.', 'See who took the night.'][stage] +
+      '</span><h1>' + title + '</h1><p>' +
+      (view.welcome ? 'Introduce the teams and decide who picks first.' : view.estimate ? 'Teams submit guesses before the benchmark is revealed.' :
+      ['Four teams on the board. Scores carry into round two.',  'The lowest-scoring team is eliminated after this round.',
+        'All three teams answer. Rarer valid answers earn more points.', 'Two teams face off for the win.', 'See who took the night.'][stage]) +
       '</p></div><div class="hero-art" aria-hidden="true"><span></span><i></i><b></b></div></header>' +
       '<div class="host-grid"><section class="card play-card">' + currentPanel(view) + '</section>' +
       '<div class="host-side">' + hostControls() + rankings() + '</div></div>' +
       '<footer class="host-footer"><div class="footer-status" role="status">' +
       safe(message || (storageAvailable ? 'Game saved in this browser' : 'Browser storage unavailable. Keep this window open.')) +
       '</div><div class="footer-actions">' +
-      (stage < 4 ? button('Phone a Friend', 'phone-modal', { variant: 'quiet' }) : '') +
+      (stage < 2 && !view.welcome && !view.estimate ? button('Phone a Friend', 'phone-modal', { variant: 'quiet' }) : '') +
       button(logos.undo + ' Undo', 'undo', { variant: 'quiet', disabled: !history.length }) +
       (stage === 4 ? button('New game', 'reset-modal', { variant: 'primary' }) :
-        button(actionLabels[stage], 'advance-modal', { variant: 'footer-next', disabled: Boolean(state.clue) || (stage === 2 && (state.current !== state.content.family.length - 1 || !state.familyEntries)) })) +
+        button(actionLabels[stage], 'advance-modal', { variant: 'footer-next', disabled: Boolean(state.clue || state.estimate || state.welcome) || (stage === 2 && (state.current !== state.content.family.length - 1 || !state.familyEntries)) })) +
       '</div></footer></main>' + (state.phone ? '<div class="phone-overlay">' + phoneCard(engine.audience(state).phone, true) + '</div>' : '');
     if (state.phone) app.querySelectorAll('.topbar, .host-layout').forEach(item => { item.inert = true; });
-    tickPhone();
+    tickClocks();
   }
 
   function setup() {
@@ -542,7 +662,8 @@
     const stage = state.stage;
     const ranks = engine.ranks(state);
     const eligible = stage === 3 ? ranks : [...ranks].reverse();
-    const tie = state.scores[eligible[0]] === state.scores[eligible[1]];
+    const tied = engine.cutoffTeams(state);
+    const tie = tied.length > 1;
     const remaining = stage < 2 ? 25 - state.used.length : (stage === 2 ? state.content.family.length : state.content.gauntlet.length) -
       state.current - Number(state.presented);
     const warning = remaining > 0 ? '<p>' + remaining + ' ' + (stage < 2 ? 'clues' : 'questions') + ' still to play.</p>' : '';
@@ -553,7 +674,9 @@
       'Choose the Games Night champion.'
     ][stage];
     showModal(actionLabels[stage], '<form id="advance-form" class="modal-body"><p>' + description + '</p>' + warning +
-      (stage > 0 ? (tie ? '<p class="tie-note">The cutoff is tied. Settle the tie, then select a team.</p>' : '') +
+      (stage > 0 ? (tie ? '<p class="tie-note">Tied at the cutoff · ' + safe(tied.map(id => state.teams[id].name).join(', ')) +
+        '</p>' + button('Play closest-to-the-number tiebreaker', 'estimate-start', { variant: 'primary' }) :
+        '') +
         '<div class="radio-list">' + eligible.map((id, index) =>
           '<label ' + tone(id) + '><input type="radio" required name="team" value="' + id + '"' + (!tie && index === 0 ? ' checked' : '') +
           '><span>' + safe(state.teams[id].name) + '</span><strong>' + number(state.scores[id]) + ' ' + pointsLabel(stage) + '</strong></label>'
@@ -569,7 +692,7 @@
   }
 
   function phoneModal() {
-    showModal('Phone a Friend', '<div class="modal-body"><p>Each team gets one call across the night. Starting a call uses it and begins a 60-second countdown on the TV.</p><div class="radio-list">' +
+    showModal('Phone a Friend', '<div class="modal-body"><p>Each team gets one call across the two Jeopardy rounds. Starting a call begins a 60-second countdown on the TV.</p><div class="radio-list">' +
       state.active.map(id => button(safe(state.teams[id].name) + ((state.callsUsed ?? []).includes(id) ? ' · Used' : ''), 'phone-start', {id, disabled:(state.callsUsed ?? []).includes(id)})).join('') +
       '</div></div>');
   }
@@ -580,6 +703,24 @@
       teams.map(id => '<option value="' + id + '">' + safe(state.teams[id].name) + ' · up to ' + number(Math.max(0, state.scores[id])) + ' points</option>').join('') +
       '</select></label><label class="field"><span>Points to wager</span><input type="number" name="wager" required min="0" step="1" max="' +
       Math.max(0, state.scores[teams[0]]) + '" value="0"></label><div class="modal-footer"><button class="button primary" type="submit">Lock wager and show clue</button></div></form>');
+  }
+
+  function validTeamNames(names) {
+    const trimmed = names.map(name => name.trim());
+    if (trimmed.some(name => !name || name.length > 32) ||
+        new Set(trimmed.map(name => name.toLocaleLowerCase())).size !== state.teams.length) {
+      throw new Error('Enter four distinct team names, up to 32 characters each.');
+    }
+    return trimmed;
+  }
+
+  function renameModal() {
+    showModal('Rename teams', '<form id="rename-form" class="modal-body"><div class="score-editor">' +
+      state.teams.map((team, index) => '<label class="field"><span>Team ' + (index + 1) +
+        '</span><input name="name-' + index + '" type="text" maxlength="32" value="' + safe(team.name) + '" required></label>').join('') +
+      '</div><p class="modal-error" role="alert"></p><div class="modal-footer">' +
+      button('Cancel', 'dismiss', { variant: 'quiet' }) +
+      '<button type="submit" class="button primary">Save names</button></div></form>');
   }
 
   function scoreModal() {
@@ -596,7 +737,12 @@
     const id = Number(target.dataset.id);
     switch (target.dataset.action) {
       case 'phone-modal': phoneModal(); break;
-      case 'phone-end': change(game => { game.phone = null; }); break;
+      case 'phone-end': change(engine.endCall); break;
+      case 'skip-opening': change(engine.startJeopardy); break;
+      case 'estimate-start': change(game => engine.startEstimate(game, window.estimationQuestions)); break;
+      case 'estimate-continue': change(game => engine.continueEstimate(game, window.estimationQuestions)); break;
+      case 'estimate-cancel': change(game => { game.estimate = null; }); break;
+      case 'family-stop': change(engine.endFamilyTimer); break;
       case 'wager-modal': wagerModal(); break;
       case 'open-tv': {
         broadcast();
@@ -627,11 +773,12 @@
       case 'correct': change(game => engine.judge(game, true)); break;
       case 'incorrect': change(game => engine.judge(game, false)); break;
       case 'reveal-answer': change(game => { game.showAnswer = true; }); break;
-      case 'present': change(game => { game.presented = true; }); break;
+      case 'present': change(engine.presentPrompt); break;
       case 'next': change(engine.nextPrompt); break;
       case 'load-family-sheet': app.querySelector('[data-family-sheet]').click(); break;
       case 'undo': undo(); break;
       case 'advance-modal': advanceModal(); break;
+      case 'rename-modal': renameModal(); break;
       case 'score-modal': scoreModal(); break;
       case 'reset-modal':
         resetModal();
@@ -672,6 +819,24 @@
   modal.addEventListener('submit', event => {
     event.preventDefault();
     const values = new FormData(event.target);
+    if (event.target.id === 'rename-form') {
+      try {
+        const names = validTeamNames(state.teams.map((team,index) => String(values.get('name-' + index) ?? '')));
+        const familyForm = app.querySelector('#family-form, #estimate-form');
+        const pending = familyForm ? new FormData(familyForm) : null;
+        modal.close();
+        change(game => { game.teams.forEach((team,index) => { team.name = names[index]; }); });
+        const updated = app.querySelector('#family-form, #estimate-form');
+        if (pending && updated) {
+          for (const [key,value] of pending) {
+            if (updated.elements[key]) updated.elements[key].value = value;
+          }
+        }
+      } catch (failure) {
+        error(failure.message);
+      }
+      return;
+    }
     modal.close();
     if (event.target.id === 'advance-form') {
       const team = values.get('team');
@@ -692,6 +857,10 @@
     if (!target || target.disabled) return;
     switch (target.dataset.action) {
       case 'dismiss': modal.close(); break;
+      case 'estimate-start':
+        modal.close();
+        change(game => engine.startEstimate(game, window.estimationQuestions));
+        break;
       case 'phone-start':
         modal.close();
         change(game => engine.startCall(game, Number(target.dataset.id)));
@@ -745,10 +914,7 @@
       case 'save-setup':
         try {
           const content = engine.normalizeContent(draft);
-          const names = draftNames.map(value => value.trim());
-          if (names.some(name => !name) || new Set(names.map(name => name.toLocaleLowerCase())).size !== 4) {
-            throw new Error('Enter four distinct team names.');
-          }
+          const names = validTeamNames(draftNames);
           modal.close();
           change(game => {
             game.content = content;
