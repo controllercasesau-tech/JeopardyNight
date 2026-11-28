@@ -1,48 +1,29 @@
-# Games Night
+# SSS Games Night
 
-Deploy the six web files together, or use the standalone index.html by
-itself. There is no build step.
+Publish the six web files together or publish the standalone index.html by
+itself. No build step is required.
 
-For the TV, extend your laptop display, click Open TV display, drag the
-window to the TV and select Full screen.
+Extend the laptop display, click Open TV display, move the new window to the
+TV, and choose Full screen.
 
-## Family Krillion
+## Team reaping
 
-The ten selected questions automatically use the expanded house answer
-bank. Type each team’s answer on the host screen to fill in its score.
-You can adjust the score before revealing all three answers. Use 60 for
-a valid unlisted answer and zero for an invalid answer or pass.
+1. Open the game on WELCOME TO SSS and select Start team reaping.
+2. Enter one name per line in the Female pool and Male pool. Eight players
+   maximum. Use distinct names or include initials.
+3. Prepare the draw, then click Draw team once for each team. Names are
+   shuffled in each pool. While both pools have names, each team gets one
+   player from each. Remaining names are paired in the same pool, and the
+   final player is solo if the roster is odd.
+4. Once every team is up on TV, start the Fermi game. Closest guesses set
+   the order. Confirm it to open the Jeopardy board.
+5. Use Rename teams on the scoreboard to choose team names. Starting a new
+   game keeps the player pools available and allows a fresh draw.
 
-When a question is changed, it can use answers entered in Setup or a
-replacement scored text sheet. A replacement takes priority for that tab.
-Use Setup & questions, then Family Krillion, then Load my ten selected
-topics if an older custom set is still in use.
+## Competition
 
-The bank contains 3,799 distinct answers and 4,858 normalized lookup
-terms. Its scores are house estimates. Anyone who can read the website
-source can also read its embedded bank.
-
-## Team names and finale
-
-Select Rename teams on the scoreboard to change all four team names.
-The updated names show on the host screen and TV. Finishing the
-Gauntlet reveals fourth through first on the TV, with a celebration
-for the champions. Reduced-motion mode shows the standings immediately.
-
-## Welcome, countdown and estimates
-
-- A new game starts on the animated WELCOME TO SSS screen. Open TV display
-  from the host laptop, then use Full screen in the TV window. Rename
-  teams on the scoreboard and select Start Fermi game to begin. All
-  four teams are ranked by distance from the benchmark. Equal distances
-  are resolved with another question for those teams. Confirm the order
-  to open the Jeopardy board.
-- In Family Krillion, Show question & start 30s starts the countdown on TV.
-  At zero the TV says Pens down and the scoring fields unlock. The host
-  can end the timer early when necessary.
-- At a tied cutoff, the host can launch a closest-to-the-number estimate.
-  Only tied teams guess. For elimination, the furthest guess goes out.
-  For a champion or opener, the closest guess wins. Equal deciding
-  guesses trigger another question for those teams.
-- Phone a Friend is available only during either Jeopardy round, one
-  call per team across both rounds.
+Phone a Friend is available only during the two Jeopardy rounds. Family
+Krillion uses the 30-second TV countdown and automatic answer lookup. Only
+eliminate a team at a cutoff when more than three teams remain after
+Jeopardy or more than two after Family Krillion. The finale reveals the
+standings on TV.

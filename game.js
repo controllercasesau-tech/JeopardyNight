@@ -9,6 +9,8 @@
     return {
       stage: 0,
       welcome: true,
+      reaping: null,
+      roster: null,
       estimate: null,
       estimateCursor: 0,
       openingTeam: null,
@@ -16,7 +18,7 @@
       familyDeadline: null,
       teams: names.map((name, id) => ({ id, name })),
       scores: [0, 0, 0, 0],
-      active: [0, 1, 2, 3],
+      active: names.map((_, index) => index),
       results: [],
       used: [],
       clue: null,
@@ -148,13 +150,67 @@
 
   const ranks = game => [...game.active].sort((a, b) => game.scores[b] - game.scores[a] || a - b);
 
+  function startReaping(game) {
+    if (game.stage !== 0 || !game.welcome || game.reaping || game.estimate) return false;
+    game.reaping = { plan: null, shown: 0 };
+    return true;
+  }
+
+  function prepareReaping(game, input, random = Math.random) {
+    if (!game.reaping || game.reaping.plan) return false;
+    const female = input.female.map(name => name.trim()).filter(Boolean);
+    const male = input.male.map(name => name.trim()).filter(Boolean);
+    const players = [...female, ...male];
+    if (players.length < 1 || players.length > 8) throw new Error('Enter between 1 and 8 players across the two pools.');
+    if (players.some(name => name.length > 32)) throw new Error('Use player names up to 32 characters.');
+    if (new Set(players.map(name => name.toLocaleLowerCase())).size !== players.length) {
+      throw new Error('Use distinct player names. Add an initial if two players share a name.');
+    }
+    function shuffled(names) {
+      const copy = [...names];
+      for (let index = copy.length - 1; index > 0; index--) {
+        const swapWith = Math.floor(random() * (index + 1));
+        [copy[index], copy[swapWith]] = [copy[swapWith], copy[index]];
+      }
+      return copy;
+    }
+    const women = shuffled(female);
+    const men = shuffled(male);
+    const plan = [];
+    while (women.length && men.length) plan.push([women.pop(), men.pop()]);
+    const remaining = women.length ? women : men;
+    while (remaining.length) plan.push(remaining.splice(0, 2));
+    game.roster = { female, male };
+    game.reaping.plan = plan;
+    return true;
+  }
+
+  function revealTeam(game) {
+    const draw = game.reaping;
+    if (!draw?.plan || draw.shown >= draw.plan.length) return false;
+    draw.shown += 1;
+    if (draw.shown === draw.plan.length) {
+      game.teams = draw.plan.map((members, id) => {
+        const name = members.join(' & ');
+        return { id, name: name.length <= 32 ? name : 'Team ' + (id + 1), members };
+      });
+      game.active = game.teams.map(team => team.id);
+      game.scores = [0, 0, 0, 0];
+    }
+    return true;
+  }
+
+  function hasElimination(game) {
+    return (game.stage === 1 && game.active.length > 3) || (game.stage === 2 && game.active.length > 2);
+  }
+
   function stageReady(game) {
     return game.stage < 4 && !game.clue && !game.phone && !game.welcome &&
       (game.stage !== 2 || (game.current === game.content.family.length - 1 && Boolean(game.familyEntries)));
   }
 
   function cutoffTeams(game) {
-    if (game.stage < 1 || !stageReady(game) || game.estimate) return [];
+    if ((!hasElimination(game) && game.stage !== 3) || !stageReady(game) || game.estimate) return [];
     const scores = game.active.map(id => game.scores[id]);
     const cutoff = game.stage === 3 ? Math.max(...scores) : Math.min(...scores);
     return game.active.filter(id => game.scores[id] === cutoff);
@@ -163,8 +219,9 @@
   function startEstimate(game, questions) {
     if (game.estimate || game.phone || game.clue) return false;
     const opening = game.stage === 0 && game.welcome;
+    if (opening && (!game.reaping?.plan || game.reaping.shown !== game.reaping.plan.length)) return false;
     const teams = opening ? [...game.active] : cutoffTeams(game);
-    if (teams.length < 2) return false;
+    if (teams.length < (opening ? 1 : 2)) return false;
     const purpose = opening ? 'opening' : game.stage === 3 ? 'winner' : 'elimination';
     const question = opening ? questions.opening : questions.ties[(game.estimateCursor ?? 0) % questions.ties.length];
     game.estimate = { purpose, teams, ...question, result: null };
@@ -186,7 +243,7 @@
         sortedGroups.at(-1).push(row.id);
       });
       const openingGroups = [...estimate.openingGroups];
-      openingGroups.splice(openingGroups.findIndex(group => group.length > 1), 1, ...sortedGroups);
+      openingGroups.splice(openingGroups.findIndex(group => group[0] === estimate.teams[0]), 1, ...sortedGroups);
       estimate.result = {
         rows, openingGroups, deciding: openingGroups.find(group => group.length > 1) ?? []
       };
@@ -213,6 +270,7 @@
       game.openingOrder = estimate.result.openingGroups.flat();
       game.openingTeam = game.openingOrder[0];
       game.welcome = false;
+      game.reaping = null;
       return true;
     }
     return advance(game, contenders[0]);
@@ -220,14 +278,15 @@
 
   function advance(game, chosen) {
     if (!stageReady(game) || game.estimate) return false;
-    if (game.stage > 0 && !game.active.includes(chosen)) return false;
+    const eliminating = hasElimination(game);
+    if ((eliminating || game.stage === 3) && !game.active.includes(chosen)) return false;
     if (game.stage > 0) {
       game.results.push({
         title: game.stage === 1 ? 'Jeopardy' : titles[game.stage],
         scores: ranks(game).map(id => ({ id, score: game.scores[id] })),
-        [game.stage === 3 ? 'winner' : 'eliminated']: chosen
+        ...(game.stage === 3 ? { winner: chosen } : eliminating ? { eliminated: chosen } : {})
       });
-      if (game.stage < 3) game.active = game.active.filter(id => id !== chosen);
+      if (eliminating) game.active = game.active.filter(id => id !== chosen);
     }
     game.stage += 1;
     game.current = 0;
@@ -247,6 +306,14 @@
       const { purpose, teams, prompt, target, explanation, result } = game.estimate;
       view.estimate = { purpose, teams, prompt };
       if (result) Object.assign(view.estimate, { target, explanation, ...result });
+      return view;
+    }
+    if (stage === 0 && game.reaping) {
+      const { plan, shown } = game.reaping;
+      view.reaping = {
+        total: plan?.length ?? 0,
+        drawn: plan?.slice(0, shown).map((members,id) => ({ id, members })) ?? []
+      };
       return view;
     }
     if (stage === 0 && game.welcome) {
@@ -283,7 +350,7 @@
       view.placements = [
         result.winner,
         ...result.scores.filter(team => team.id !== result.winner).map(team => team.id),
-        ...game.results.slice(0, -1).reverse().map(item => item.eliminated)
+        ...game.results.slice(0, -1).reverse().flatMap(item => item.eliminated == null ? [] : [item.eliminated])
       ].map(id => game.teams[id]);
     }
     return view;
@@ -358,7 +425,7 @@
     return true;
   }
 
-  const api = { bonusFor, wager, startCall, endCall, startEstimate, revealEstimate, continueEstimate,
+  const api = { startReaping, prepareReaping, revealTeam, hasElimination, bonusFor, wager, startCall, endCall, startEstimate, revealEstimate, continueEstimate,
     cutoffTeams, presentPrompt, endFamilyTimer, familyRemaining, titles, stages, clone, value, newGame, selectClue, closeClue, selectTeam, judge, scoreFamily, familyPointOptions, answerKey, parseAnswerSheet, nextPrompt, ranks, advance, audience, normalizeContent };
   if (typeof module !== 'undefined') module.exports = api;
   else window.Games = api;

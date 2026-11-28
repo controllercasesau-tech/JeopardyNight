@@ -151,13 +151,43 @@
       ).join('') + '</div></section>';
   }
 
-  function welcomeScreen(teams) {
+  function welcomeScreen(teams, upcoming = false) {
     return '<section class="welcome-screen"><div class="welcome-rings" aria-hidden="true"><i></i><i></i><i></i></div>' +
       '<h2 class="welcome-title"><span>Welcome to</span><strong>SSS</strong></h2>' +
-      (teams.length ? '<p>Meet the teams</p>' : '<p>Waiting for the host</p>') + '<div class="welcome-teams">' + teams.map((team,index) =>
+      (teams.length ? '<p>Meet the teams</p>' : upcoming ? '<p>The team reaping is next</p>' : '<p>Waiting for the host</p>') + '<div class="welcome-teams">' + teams.map((team,index) =>
         '<article style="--team:' + colors[team.id] + ';--team-in:' + (index * 110 + 620) +
         'ms"><span>' + safe(initials(team.name)) + '</span><strong>' + safe(team.name) + '</strong></article>'
       ).join('') + '</div></section>';
+  }
+
+  function reapingScreen(draw) {
+    const status = !draw.total ? 'Players are being entered.' :
+      draw.drawn.length === draw.total ? 'Teams are set.' : 'Drawing team ' + (draw.drawn.length + 1) + ' of ' + draw.total;
+    return '<section class="reaping-screen"><p class="eyebrow">Team draw</p><h2>The Reaping</h2><p>' + status +
+      '</p><div class="reaping-teams">' + draw.drawn.map((team,index) =>
+        '<article class="reaping-team' + (index === draw.drawn.length - 1 ? ' newest' : '') + '" ' + tone(team.id) + '>' +
+        '<span>Team ' + (team.id + 1) + (team.members.length === 1 ? ' · Solo' : '') + '</span><strong>' +
+        safe(team.members.join(' & ')) + '</strong></article>'
+      ).join('') + '</div></section>';
+  }
+
+  function reapingControls() {
+    const draw = state.reaping;
+    if (!draw.plan) {
+      return '<section class="card control-card"><div class="card-heading"><div><h2>Player pools</h2><p>Enter one name per line. Up to eight players in total.</p></div></div>' +
+        '<form id="reaping-form" class="reaping-form">' + ['female','male'].map(pool =>
+          '<label class="field"><span>' + (pool === 'female' ? 'Female pool' : 'Male pool') +
+          '</span><textarea name="' + pool + '" rows="4" spellcheck="false" placeholder="One name per line">' +
+          safe(state.roster?.[pool].join('\n')) + '</textarea></label>'
+        ).join('') + '<p id="reaping-error" class="family-feedback" role="alert"></p>' +
+        '<button type="submit" class="button primary wide">Prepare the draw</button></form></section>';
+    }
+    const complete = draw.shown === draw.plan.length;
+    return '<section class="card control-card"><div class="card-heading"><div><h2>' +
+      (complete ? 'Draw complete' : 'Ready to draw') + '</h2><p>' +
+      (complete ? 'Start Fermi to set the opening order.' : 'Reveal the teams one at a time on TV.') + '</p></div></div>' +
+      (complete ? button('Start Fermi game', 'estimate-start', { variant: 'primary wide' }) :
+        button('Draw team ' + (draw.shown + 1), 'reap-team', { variant: 'primary wide' })) + '</section>';
   }
 
   function estimateScreen(view) {
@@ -218,10 +248,10 @@
         view = { ...view, welcome: true };
       }
       const signature = stage === 4 ? JSON.stringify(['finale', view.placements ?? [view.winner]]) :
-        view.welcome ? JSON.stringify(['welcome', view.teams]) : undefined;
+        view.welcome ? JSON.stringify(['welcome']) : view.reaping ? JSON.stringify(['reaping', view.reaping]) : undefined;
       if (signature && signature === screenSignature) return;
       screenSignature = signature;
-      const subtitle = view.welcome || view.estimate ? '' : stage < 2 ? 'Round ' + (stage + 1) : view.total ? 'Question ' + view.position + ' of ' + view.total : '';
+      const subtitle = view.welcome || view.reaping || view.estimate ? '' : stage < 2 ? 'Round ' + (stage + 1) : view.total ? 'Question ' + view.position + ' of ' + view.total : '';
       let body;
       if (stage === 4) {
         body = summary(view, true);
@@ -229,8 +259,10 @@
         body = phoneCard(view.phone, false);
       } else if (view.estimate) {
         body = estimateScreen(view);
+      } else if (view.reaping) {
+        body = reapingScreen(view.reaping);
       } else if (view.welcome) {
-        body = welcomeScreen(view.teams);
+        body = welcomeScreen([], true);
       } else if (view.bonusPending) {
         body = '<section class="tv-wait"><h2>Bonus clue</h2><p>Place your wager.</p></section>';
       } else if (view.question) {
@@ -251,9 +283,9 @@
         frame.innerHTML = '<div class="tv-body tv-opening">' + body + '</div>';
         return;
       }
-      frame.innerHTML = '<header class="tv-heading"><div class="brand-mark">G</div><h1>' + (view.welcome ? 'Welcome' : view.estimate ? 'Fermi game' : engine.titles[stage] ?? 'Games Night') +
+      frame.innerHTML = '<header class="tv-heading"><div class="brand-mark">G</div><h1>' + (view.welcome ? 'Welcome' : view.reaping ? 'The Reaping' : view.estimate ? 'Fermi game' : engine.titles[stage] ?? 'Games Night') +
         '</h1>' + (subtitle ? '<span>' + subtitle + '</span>' : '') + '</header><div class="tv-body">' + body + '</div>' +
-        (stage < 4 && !view.welcome && !view.estimate ? '<footer class="tv-scores">' + view.teams.map(team =>
+        (stage < 4 && !view.welcome && !view.reaping && !view.estimate ? '<footer class="tv-scores">' + view.teams.map(team =>
           '<div class="tv-team' + (view.selected === team.id ? ' is-selected' : '') + '" ' + tone(team.id) + '><span>' + safe(team.name) +
           '</span><strong>' + number(team.score) + '</strong>' + (view.selected === team.id ? '<small>Buzzed in</small>' : '') + '</div>'
         ).join('') + '</footer>' : '');
@@ -356,7 +388,7 @@
 
   function rankings() {
     return '<aside class="card scores-card"><div class="card-heading"><div><h2>Scoreboard</h2><p>' +
-      state.active.length + ' teams ' + (state.stage === 4 ? 'in the finale' : 'in play') + '</p></div>' +
+      state.active.length + (state.active.length === 1 ? ' team ' : ' teams ') + (state.stage === 4 ? 'in the finale' : 'in play') + '</p></div>' +
       '<div class="score-actions">' + button('Rename teams', 'rename-modal', { variant: 'quiet' }) +
       button('Adjust', 'score-modal', { variant: 'quiet', disabled: state.stage === 4 }) + '</div></div>' +
       '<div class="team-list">' + engine.ranks(state).map(id =>
@@ -373,9 +405,10 @@
     const stage = state.stage;
     if (stage === 4) return summary(view);
     if (view.estimate) return estimateScreen(view);
+    if (view.reaping) return reapingScreen(view.reaping);
     if (view.welcome) {
-      return welcomeScreen(view.teams) + '<div class="welcome-actions">' +
-        button('Start Fermi game', 'estimate-start', { variant: 'primary' }) + '</div>';
+      return welcomeScreen([], true) + '<div class="welcome-actions">' +
+        button('Start team reaping', 'reap-start', { variant: 'primary' }) + '</div>';
     }
     if (stage < 2) {
       if (view.bonusPending) return '<div class="prompt-preview"><p class="eyebrow">Bonus clue</p><h3>Set a team’s wager before revealing the clue.</h3></div>';
@@ -443,10 +476,10 @@
   function familyControls() {
     const question = state.content.family[state.current];
     if (state.familyEntries) {
-      return '<section class="card control-card"><div class="card-heading"><div><h2>Scores revealed</h2><p>All three answers are on TV.</p></div></div>' + nextButton() + '</section>';
+      return '<section class="card control-card"><div class="card-heading"><div><h2>Scores revealed</h2><p>The answers are on TV.</p></div></div>' + nextButton() + '</section>';
     }
     const options = engine.familyPointOptions(question);
-    return '<section class="card control-card"><div class="card-heading"><div><h2>Score all three teams</h2><p>Collect all three answers before revealing scores.</p></div></div>' +
+    return '<section class="card control-card"><div class="card-heading"><div><h2>Score the teams</h2><p>Collect every team’s answer before revealing scores.</p></div></div>' +
       familySource(question) +
       '<form id="family-form"><fieldset class="family-form" data-family-scoring' +
       (engine.familyRemaining(state) > 0 ? ' disabled' : '') + '>' + state.active.map(id =>
@@ -455,7 +488,7 @@
         '" required><option value="">Set</option>' + options.map(points =>
           '<option value="' + points + '">' + points + (points === 0 ? ' · Pass / invalid' : points === 60 ? ' · Valid unlisted' : '') + '</option>'
         ).join('') + '</select></label></div>'
-      ).join('') + '<button type="submit" class="button primary wide">Reveal all three scores</button></fieldset></form></section>';
+      ).join('') + '<button type="submit" class="button primary wide">Reveal the scores</button></fieldset></form></section>';
   }
 
   function fillFamilyScore(input) {
@@ -496,6 +529,17 @@
   });
 
   app.addEventListener('submit', event => {
+    if (event.target.id === 'reaping-form') {
+      event.preventDefault();
+      const values = new FormData(event.target);
+      const pools = Object.fromEntries(['female','male'].map(pool => [pool, String(values.get(pool) ?? '').split(/\r?\n/u)]));
+      try {
+        change(game => engine.prepareReaping(game, pools));
+      } catch (failure) {
+        app.querySelector('#reaping-error').textContent = failure.message;
+      }
+      return;
+    }
     if (event.target.id === 'estimate-form') {
       event.preventDefault();
       const values = new FormData(event.target);
@@ -542,6 +586,7 @@
 
   function hostControls() {
     if (state.estimate) return estimateControls();
+    if (state.reaping) return reapingControls();
     if (state.clue?.bonus && state.clue.wager === undefined) {
       return '<section class="card control-card"><div class="card-heading"><div><h2>Bonus wager</h2><p>Choose the team playing the bonus.</p></div></div>' +
         button('Set wager', 'wager-modal', { variant: 'primary wide' }) +
@@ -558,7 +603,7 @@
   function render() {
     const stage = state.stage;
     const view = engine.audience(state);
-    const title = view.welcome ? 'Welcome' : view.estimate ? 'Fermi game' : engine.titles[stage] ?? 'Games Night';
+    const title = view.welcome ? 'Welcome' : view.reaping ? 'The Reaping' : view.estimate ? 'Fermi game' : engine.titles[stage] ?? 'Games Night';
     app.innerHTML = '<header class="topbar"><div class="top-inner"><div class="brand"><span class="brand-mark">G</span><div><strong>Games Night</strong>' +
       '<small>Host console</small></div></div><div class="top-actions">' +
       button(logos.edit + ' Setup & questions', 'setup', { variant: 'top-quiet' }) +
@@ -568,18 +613,18 @@
         (stage === index ? ' aria-current="step"' : '') + '><b>' + (stage > index ? '✓' : '0' + (index + 1)) +
         '</b><span>' + name + '</span></span>').join('') + '</nav>' +
       '<header class="hero stage-' + stage + '"><div class="hero-info"><span class="eyebrow">' +
-      (stage === 4 ? 'Final standings' : stage === 0 ? 'Round 1 of 2' : stage === 1 ? 'Round 2 of 2' : stage === 2 ? 'Three teams' : 'Head to head') +
+      (view.welcome || view.reaping ? 'Games Night' : stage === 4 ? 'Final standings' : stage === 0 ? 'Round 1 of 2' : stage === 1 ? 'Round 2 of 2' : state.active.length + (state.active.length === 1 ? ' team' : ' teams')) +
       '</span><h1>' + title + '</h1><p>' +
-      (view.welcome ? 'Introduce the teams and decide who picks first.' : view.estimate ? 'Teams submit guesses before the benchmark is revealed.' :
-      ['Four teams on the board. Scores carry into round two.',  'The lowest-scoring team is eliminated after this round.',
-        'All three teams answer. Rarer valid answers earn more points.', 'Two teams face off for the win.', 'See who took the night.'][stage]) +
+      (view.welcome ? 'Draw your teams before the opening estimate.' : view.reaping ? 'Reveal the teams before the Fermi game.' : view.estimate ? 'Teams submit guesses before the benchmark is revealed.' :
+      ['Scores carry into round two.', engine.hasElimination(state) ? 'The lowest-scoring team is eliminated after this round.' : 'Every team advances to Family Krillion.',
+        'Each team answers. Rarer valid answers earn more points.', 'Play the final questions to decide the champion.', 'See who took the night.'][stage]) +
       '</p></div><div class="hero-art" aria-hidden="true"><span></span><i></i><b></b></div></header>' +
       '<div class="host-grid"><section class="card play-card">' + currentPanel(view) + '</section>' +
-      '<div class="host-side">' + hostControls() + rankings() + '</div></div>' +
+      '<div class="host-side">' + hostControls() + ((!view.welcome && (!view.reaping || view.reaping.drawn.length === view.reaping.total && view.reaping.total > 0)) ? rankings() : '') + '</div></div>' +
       '<footer class="host-footer"><div class="footer-status" role="status">' +
       safe(message || (storageAvailable ? 'Game saved in this browser' : 'Browser storage unavailable. Keep this window open.')) +
       '</div><div class="footer-actions">' +
-      (stage < 2 && !view.welcome && !view.estimate ? button('Phone a Friend', 'phone-modal', { variant: 'quiet' }) : '') +
+      (stage < 2 && !view.welcome && !view.reaping && !view.estimate ? button('Phone a Friend', 'phone-modal', { variant: 'quiet' }) : '') +
       button(logos.undo + ' Undo', 'undo', { variant: 'quiet', disabled: !history.length }) +
       (stage === 4 ? button('New game', 'reset-modal', { variant: 'primary' }) :
         button(actionLabels[stage], 'advance-modal', { variant: 'footer-next', disabled: Boolean(state.clue || state.estimate || state.welcome) || (stage === 2 && (state.current !== state.content.family.length - 1 || !state.familyEntries)) })) +
@@ -678,19 +723,20 @@
     const stage = state.stage;
     const ranks = engine.ranks(state);
     const eligible = stage === 3 ? ranks : [...ranks].reverse();
+    const choosing = engine.hasElimination(state) || stage === 3;
     const tied = engine.cutoffTeams(state);
     const tie = tied.length > 1;
     const remaining = stage < 2 ? 25 - state.used.length : (stage === 2 ? state.content.family.length : state.content.gauntlet.length) -
       state.current - Number(state.presented);
     const warning = remaining > 0 ? '<p>' + remaining + ' ' + (stage < 2 ? 'clues' : 'questions') + ' still to play.</p>' : '';
     const description = [
-      'Scores carry into round two and all four teams keep playing.',
-      'Choose the team to eliminate. The other three start Family Krillion on zero.',
-      'Choose the team to eliminate. The other two start the Gauntlet on zero.',
+      'Scores carry into round two.',
+      choosing ? 'Choose the team to eliminate. The other teams start Family Krillion on zero.' : 'Everyone advances to Family Krillion and starts on zero.',
+      choosing ? 'Choose the team to eliminate. The other teams start the Gauntlet on zero.' : 'Everyone advances to the Gauntlet and starts on zero.',
       'Choose the Games Night champion.'
     ][stage];
     showModal(actionLabels[stage], '<form id="advance-form" class="modal-body"><p>' + description + '</p>' + warning +
-      (stage > 0 ? (tie ? '<p class="tie-note">Tied at the cutoff · ' + safe(tied.map(id => state.teams[id].name).join(', ')) +
+      (choosing ? (tie ? '<p class="tie-note">Tied at the cutoff · ' + safe(tied.map(id => state.teams[id].name).join(', ')) +
         '</p>' + button('Play closest-to-the-number tiebreaker', 'estimate-start', { variant: 'primary' }) :
         '') +
         '<div class="radio-list">' + eligible.map((id, index) =>
@@ -702,7 +748,7 @@
   }
 
   function resetModal() {
-        showModal('Start a new game?', '<div class="modal-body"><p>Scores and progress will reset. Your teams, rules and questions will carry over.</p>' +
+        showModal('Start a new game?', '<div class="modal-body"><p>Scores and progress will reset. Your player pools, rules and questions will carry over to a fresh draw.</p>' +
           '<div class="modal-footer">' + button('Cancel', 'dismiss', { variant: 'quiet' }) +
           button('Start a new game', 'reset', { variant: 'primary' }) + '</div></div>');
   }
@@ -725,7 +771,7 @@
     const trimmed = names.map(name => name.trim());
     if (trimmed.some(name => !name || name.length > 32) ||
         new Set(trimmed.map(name => name.toLocaleLowerCase())).size !== state.teams.length) {
-      throw new Error('Enter four distinct team names, up to 32 characters each.');
+      throw new Error('Enter distinct team names, up to 32 characters each.');
     }
     return trimmed;
   }
@@ -754,6 +800,8 @@
     switch (target.dataset.action) {
       case 'phone-modal': phoneModal(); break;
       case 'phone-end': change(engine.endCall); break;
+      case 'reap-start': change(engine.startReaping); break;
+      case 'reap-team': change(engine.revealTeam); break;
       case 'estimate-start': change(game => engine.startEstimate(game, window.estimationQuestions)); break;
       case 'estimate-continue': change(game => engine.continueEstimate(game, window.estimationQuestions)); break;
       case 'estimate-cancel': change(game => { game.estimate = null; }); break;
@@ -944,7 +992,7 @@
       case 'reset-modal': resetModal(); break;
       case 'reset':
         modal.close();
-        change(game => Object.assign(game, engine.newGame(game.content, game.teams.map(team => team.name), game.penalty)));
+        change(game => Object.assign(game, engine.newGame(game.content, game.teams.map(team => team.name), game.penalty), { roster: game.roster ?? null }));
         break;
     }
   });
