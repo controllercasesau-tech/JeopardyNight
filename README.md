@@ -47,3 +47,15 @@ the answer appears, the reveal image replaces the guessing image if both
 are supplied. With a single clue image, it stays on screen after the reveal.
 Save setup to store both images in the host browser. Export JSON backs
 up the images and questions together.
+
+## Category lineup and Dev mode
+
+The ten planned Jeopardy categories are included. One Letter Off and
+Boggle have their drafted clues. The other categories have editable slots.
+At the start of a new game, previously saved stock categories get the new
+names. Custom categories, edited clues and attached photos are preserved.
+
+Open Dev mode in the host toolbar. Select any question to preview it on
+the host and TV displays. You can reveal its answer and any answer photo.
+Close Dev mode to resume the live game. Previews do not alter scores or
+mark clues as played. Family Krillion previews show prompts only.

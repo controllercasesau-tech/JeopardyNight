@@ -438,3 +438,7 @@ dialog::backdrop { background: #17142b9c; }
 .editor-photo { display: grid; gap: .4rem; align-content: start; min-width: 0; }
 .editor-photo input { width: 100%; }
 @media (max-width: 540px) { .editor-photos { grid-template-columns: 1fr; } }
+.dev-tools { display: grid; gap: .8rem; }
+.dev-preview .question-card { min-height: 0; padding: 1rem; }
+.dev-preview .question-card h2 { font-size: clamp(1.1rem, 3.6vw, 1.75rem); }
+.dev-preview .clue-photo { max-height: 32dvh; }

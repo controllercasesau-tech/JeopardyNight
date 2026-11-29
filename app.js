@@ -276,6 +276,12 @@
         return;
       }
       const stage = view.stage;
+      if (view.preview) {
+        screenSignature = undefined;
+        frame.innerHTML = '<header class="tv-heading"><div class="brand-mark">G</div><h1>Dev preview</h1></header>' +
+          '<div class="tv-body">' + questionCard(view.preview.question, view.preview.stage) + '</div>';
+        return;
+      }
       if (stage === 0 && view.board && !view.board.used.length && !view.question && !view.bonusPending && !view.openingTeam) {
         view = { ...view, welcome: true };
       }
@@ -344,6 +350,20 @@
     const freshBoard = game.stage === 0 && !game.clue && !game.used.length && game.openingTeam == null;
     if (game.estimate?.purpose === 'opening' && !game.estimate.openingGroups) game.estimate = null;
     if (freshBoard || game.welcome === undefined) game.welcome = freshBoard;
+    if (game.stage === 0 && !game.clue && !game.used.length) {
+      game.content.rounds = game.content.rounds.map((round, roundIndex) => round.map((category, column) => {
+        const previous = window.previousSampleRounds[roundIndex][column];
+        const preset = window.sampleGames.rounds[roundIndex][column];
+        if (category.name !== previous.name) return category;
+        return {
+          name: preset.name,
+          clues: category.clues.map((clue, row) => {
+            const [question, answer] = previous.clues[row];
+            return clue[0] === question && clue[1] === answer ? [...preset.clues[row], ...clue.slice(2)] : clue;
+          })
+        };
+      }));
+    }
     const questions = game.content.family;
     if (game.stage < 2 && questions.every((item, index) => item.prompt === window.previousSampleFamily[index])) {
       game.content.family = engine.clone(window.sampleGames.family);
@@ -422,8 +442,11 @@
   const modal = document.createElement('dialog');
   document.body.append(modal);
 
+  let devPreview = null;
+  let devSelection = '0:0:0';
+
   function broadcast() {
-    const view = engine.audience(state);
+    const view = devPreview ? { preview: devPreview } : engine.audience(state);
     write(displayKey, view);
     channel?.postMessage({ type: 'display', view });
   }
@@ -471,6 +494,91 @@
     modal.setAttribute('aria-labelledby', 'dialog-title');
     if (!modal.open) modal.showModal();
   }
+
+  function openTv() {
+    broadcast();
+    if (tvWindow && !tvWindow.closed) {
+      tvWindow.focus();
+      return;
+    }
+    const url = new URL(location.href);
+    url.searchParams.set('view', 'tv');
+    tvWindow = window.open(url, 'gamesNightTV', 'popup,width=1280,height=800');
+    message = tvWindow ? 'Move the TV window to your extended display.' : 'Allow pop-ups for this site, then open the TV display again.';
+  }
+
+  function devQuestions() {
+    const content = state.content;
+    const board = content.rounds.map((round, stage) => ({
+      label: engine.stages[stage],
+      clues: round.flatMap((category, column) => category.clues.map((pair, row) => ({
+        id: [stage, column, row].join(':'), stage, pair,
+        category: category.name, value: engine.value(stage, row),
+        name: category.name + ' · ' + number(engine.value(stage, row))
+      })))
+    }));
+    return [...board,
+      {
+        label: 'Family Krillion',
+        clues: content.family.map(({ prompt }, index) => ({
+          id: 'family:' + index, stage: 2, pair: [prompt], name: 'Question ' + (index + 1)
+        }))
+      },
+      {
+        label: 'Gauntlet',
+        clues: content.gauntlet.map((pair, index) => ({
+          id: 'gauntlet:' + index, stage: 3, pair, name: 'Question ' + (index + 1)
+        }))
+      },
+      {
+        label: 'Fermi and tiebreakers',
+        clues: [window.estimationQuestions.opening, ...window.estimationQuestions.ties].map((item, index) => ({
+          id: 'fermi:' + index, stage: 0, category: 'Fermi',
+          pair: [item.prompt, number(item.target) + ' · ' + item.explanation],
+          name: index === 0 ? 'Opening estimate' : 'Tiebreaker ' + index
+        }))
+      }
+    ];
+  }
+
+  function showDevQuestion(id, reveal = false) {
+    const selected = devQuestions().flatMap(group => group.clues).find(clue => clue.id === id);
+    if (!selected) return;
+    devSelection = id;
+    const [text, answer, cluePhoto, answerPhoto] = selected.pair;
+    devPreview = {
+      stage: selected.stage,
+      question: { text, label: selected.value == null ? undefined : selected.category, value: selected.value,
+        photo: reveal ? (answerPhoto ?? cluePhoto) : cluePhoto, answer: reveal ? answer : undefined }
+    };
+    const preview = modal.querySelector('.dev-preview');
+    preview.innerHTML = questionCard(devPreview.question, devPreview.stage);
+    const revealButton = modal.querySelector('[data-action="dev-reveal"]');
+    revealButton.disabled = !answer && !answerPhoto;
+    revealButton.textContent = reveal ? 'Hide answer' : 'Reveal answer';
+    revealButton.dataset.id = reveal ? 'hide' : 'show';
+    broadcast();
+  }
+
+  function devModal() {
+    const groups = devQuestions();
+    if (!groups.some(group => group.clues.some(clue => clue.id === devSelection))) devSelection = groups[0].clues[0].id;
+    const options = groups.map(group => '<optgroup label="' + safe(group.label) + '">' +
+      group.clues.map(clue => '<option value="' + clue.id + '"' + (clue.id === devSelection ? ' selected' : '') + '>' +
+        safe(clue.name) + '</option>').join('') + '</optgroup>').join('');
+    showModal('Dev mode', '<div class="modal-body dev-tools"><label class="field"><span>Jump to a question</span>' +
+      '<select data-field="dev-question">' + options + '</select></label><div class="dev-preview"></div>' +
+      '<div class="editor-add">' + button('Reveal answer', 'dev-reveal', { variant: 'primary' }) +
+      button('Open TV display', 'dev-open-tv', { variant: 'quiet' }) +
+      button('Return to live game', 'dismiss', { variant: 'quiet' }) + '</div></div>', 'editor-dialog');
+    showDevQuestion(devSelection);
+  }
+
+  modal.addEventListener('close', () => {
+    if (!devPreview) return;
+    devPreview = null;
+    broadcast();
+  });
 
   function rankings() {
     return '<aside class="card scores-card"><div class="card-heading"><div><h2>Scoreboard</h2><p>' +
@@ -700,6 +808,7 @@
     const title = view.welcome ? 'Welcome' : view.reaping ? 'The Reaping' : view.elimination ? 'Elimination' : view.estimate ? 'Fermi game' : engine.titles[stage] ?? 'Games Night';
     app.innerHTML = '<header class="topbar"><div class="top-inner"><div class="brand"><span class="brand-mark">G</span><div><strong>Games Night</strong>' +
       '<small>Host console</small></div></div><div class="top-actions">' +
+      button('Dev mode', 'dev-mode', { variant: 'top-quiet' }) +
       button(muted ? 'Unmute sound' : 'Mute sound', 'toggle-sound', { variant: 'top-quiet' }) +
       button(logos.edit + ' Setup & questions', 'setup', { variant: 'top-quiet' }) +
       button(logos.tv + ' Open TV display', 'open-tv', { variant: 'top-primary' }) +
@@ -958,19 +1067,8 @@
         }
         break;
       case 'wager-modal': wagerModal(); break;
-      case 'open-tv': {
-        broadcast();
-        const url = new URL(location.href);
-        url.searchParams.set('view', 'tv');
-        if (tvWindow && !tvWindow.closed) {
-          tvWindow.focus();
-          return;
-        }
-        tvWindow = window.open(url, 'gamesNightTV', 'popup,width=1280,height=800');
-        message = tvWindow ? 'Move the TV window to your extended display.' : 'Allow pop-ups for this site, then open the TV display again.';
-        render();
-        break;
-      }
+      case 'dev-mode': devModal(); break;
+      case 'open-tv': openTv(); render(); break;
       case 'setup':
         if (state.clue || state.presented) {
           showModal('Setup & questions', '<div class="modal-body"><p>Finish the current clue or question before changing the setup.</p>' +
@@ -1001,10 +1099,14 @@
   });
 
   modal.addEventListener('input', event => {
-    if (draft && event.target.dataset.field) editField(event.target);
+    if (draft && event.target.dataset.field && event.target.dataset.field !== 'dev-question') editField(event.target);
   });
 
   modal.addEventListener('change', async event => {
+    if (event.target.dataset.field === 'dev-question') {
+      showDevQuestion(event.target.value);
+      return;
+    }
     if (event.target.hasAttribute('data-photo-row')) {
       const file = event.target.files[0];
       if (!file) return;
@@ -1095,6 +1197,8 @@
     if (!target || target.disabled) return;
     switch (target.dataset.action) {
       case 'dismiss': modal.close(); break;
+      case 'dev-open-tv': openTv(); break;
+      case 'dev-reveal': showDevQuestion(devSelection, target.dataset.id === 'show'); break;
       case 'estimate-start':
         modal.close();
         change(game => engine.startEstimate(game, window.estimationQuestions));
@@ -1183,7 +1287,7 @@
       case 'reset-modal': resetModal(); break;
       case 'reset':
         modal.close();
-        change(game => Object.assign(game, engine.newGame(game.content, game.teams.map(team => team.name), game.penalty), { roster: game.roster ?? null }));
+        change(game => Object.assign(game, upgradeState(engine.newGame(game.content, game.teams.map(team => team.name), game.penalty)), { roster: game.roster ?? null }));
         break;
     }
   });

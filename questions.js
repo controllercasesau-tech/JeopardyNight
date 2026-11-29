@@ -1,5 +1,4 @@
-window.sampleGames = {
-  rounds: [
+window.previousSampleRounds = [
     [
       { name: 'Around Australia', clues: [
         ['This is Australia’s capital city.', 'Canberra'],
@@ -74,7 +73,74 @@ window.sampleGames = {
         ['This is the sum of the interior angles of a pentagon, in degrees.', '540']
       ] }
     ]
+  ];
+
+const categoryLineup = [
+  [
+    'Anomias Achievements', 'Culinary Crafts', 'Movie Magic',
+    'Zero Wheels, Still a Vehicle', 'Is That Makeup or a Paint Colour?'
   ],
+  [
+    'GeoGuessr Group Edition', 'Gaming Greatness', 'Workplace Woes',
+    'One Letter Off', 'Boggle: Seven Letters'
+  ]
+];
+
+const draftedClues = {
+  "One Letter Off": [
+    [
+      "What you dissolve when you deglaze a pan after searing a steak, and what you change when you switch from Helvetica Regular to Helvetica Bold.",
+      "FOND → FONT"
+    ],
+    [
+      "The alignment angle that turns negative when the tops of the wheels tilt inwards, and the player who stays near a spawn point to ambush people as they appear.",
+      "CAMBER → CAMPER"
+    ],
+    [
+      "The software with a monkey named Suzanne in its mesh menu, and the kind of chess move an annotator marks “??”.",
+      "BLENDER → BLUNDER"
+    ],
+    [
+      "The film craft in which someone walks on gravel in a studio to match an actor’s footsteps, and a purely ornamental building you might find in a landscaped garden.",
+      "FOLEY → FOLLY"
+    ],
+    [
+      "A Japanese preparation for lightly battered and deep-fried prawns, and a painting medium that traditionally uses egg yolk to bind the pigment.",
+      "TEMPURA → TEMPERA"
+    ]
+  ],
+  "Boggle: Seven Letters": [
+    [
+      "“Let go, I’ll catch you” is a worrying thing to hear from a colleague, especially when you’re both swinging from bars high above the floor. At the circus, what are you performing on?",
+      "TRAPEZE"
+    ],
+    [
+      "The same stranger takes your parking spot three weeks in a row. You’ve never spoken, but in your head they now have a villain origin story. They’re your personal ___.",
+      "NEMESIS"
+    ],
+    [
+      "The researchers handed me out alongside the real drug. I look just like it, and some of the people who got me swear I helped. What am I?",
+      "PLACEBO"
+    ],
+    [
+      "Your medieval lab has two projects going. One is meant to make cheap metal incredibly valuable. The other is meant to give you an unlimited amount of time to spend the profits. What field are you in?",
+      "ALCHEMY"
+    ],
+    [
+      "I am white, with feathery pink frills sticking out of my head. I grew up underwater and kept the frills into adulthood. They look decorative, but I breathe through them. What am I?",
+      "AXOLOTL"
+    ]
+  ]
+};
+
+window.sampleGames = {
+  rounds: categoryLineup.map(round => round.map(name => ({
+    name,
+    clues: draftedClues[name] ?? Array.from({ length: 5 }, () =>
+      name === 'GeoGuessr Group Edition'
+        ? ['Where was this taken?', 'Set the location in Setup & questions.']
+        : ['Clue to be written.', 'Set the answer in Setup & questions.'])
+  }))),
   family: [
     {"prompt": "Which make of car are you putting forward?", "archive": {"date": "2026-11-22", "dive": 130, "number": 1}, "answers": []},
     {"prompt": "Pick a brand that sells skincare products.", "archive": {"date": "2026-11-03", "dive": 111, "number": 3}, "answers": []},
