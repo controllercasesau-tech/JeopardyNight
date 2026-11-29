@@ -79,8 +79,10 @@ available under **Spare trivia**.
    per team. Each turn lasts 30 seconds. The clue-giver faces the TV and the
    guesser faces away. Use **Correct** or **Pass** to advance. Swap player
    roles after each heat. The team with the most correct guesses wins.
-3. **Crack the Code.** Present all three riddles together. Select the team
-   that buzzed in and enter its three-digit code. Teams have one attempt each.
+3. **Riddle Duel.** Show three standalone riddles one at a time. Each team
+   gets one buzz-in attempt per riddle. Mark the first team correct or let
+   the other team try if they miss. The team with the most correct answers
+   wins the point. The host can reveal a riddle with no score.
 4. **Same Brain.** All four players write a private answer, then reveal
    together. Tick each team that matched. The fourth prompt is the decider
    if the first three end level.

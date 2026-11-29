@@ -4,8 +4,27 @@
   const bonusFor = (content, round) => content.bonus?.[round] ?? [[2, 2], [3, 3]][round];
   const clone = value => JSON.parse(JSON.stringify(value));
   const value = (round, row) => (round + 1) * (row + 1) * 100;
-  const gauntletNames = ['Flash Memory', 'Say It, Show It', 'Crack the Code', 'Same Brain', 'Last Word'];
+  const gauntletNames = ['Flash Memory', 'Say It, Show It', 'Riddle Duel', 'Same Brain', 'Last Word'];
   const photoId = value => typeof value === 'string' && /^[a-f0-9-]{36}$/u.test(value) ? value : null;
+  const starterRiddles = [
+    ['What job title contains three pairs of doubled letters in a row?', 'Bookkeeper', 'The pairs are OO, KK and EE.'],
+    ['Five people sit in a row. Zoe sits at one end. Luca sits immediately left of Mina. There’s exactly one seat between Aria and Zoe. Sam sits somewhere to Mina’s right. Who sits at the other end from Zoe?', 'Luca', 'Aria is in the middle. The only order that leaves room for Sam is Luca, Mina, Aria, Sam, Zoe.'],
+    ['Three jars hold red lollies only, blue lollies only, and a mix. They’re labelled RED, BLUE and MIXED. Every label is wrong. Which jar do you draw one lolly from to identify all three, and why?', 'The jar labelled MIXED', 'It must contain just one colour. The lolly identifies that jar, and the other two labels are forced because both are wrong.']
+  ];
+  const oldStarterCode = [
+    ['How many different letters are in the word BANANA?', '3', 'B, A and N.'],
+    ['Turn this digit upside down and it becomes bigger by three.', '6', 'Turn 6 upside down and you get 9.'],
+    ['Double me or square me and you get the same number. I’m greater than zero.', '2', 'Both 2 + 2 and 2 × 2 equal 4.']
+  ];
+
+  function upgradeGauntletChallenges(config) {
+    if (!config) return defaultGauntlet();
+    if (config.riddles) return config;
+    const { code, ...challenges } = config;
+    const riddles = Array.isArray(code) ? code.map((riddle, index) =>
+      JSON.stringify(riddle) === JSON.stringify(oldStarterCode[index]) ? clone(starterRiddles[index]) : riddle) : clone(starterRiddles);
+    return { ...challenges, riddles };
+  }
 
   function defaultGauntlet() {
     return {
@@ -24,11 +43,7 @@
           ['Folding a camping chair', 'Reversing a trailer', 'Balancing too many plates', 'Swatting a fly', 'Looking for a phone in your hand', 'Getting caught in the rain', 'Missing an easy putt', 'A penguin slipping on ice', 'Drinking through a tiny straw', 'Shaking a ketchup bottle']
         ] }
       ],
-      code: [
-        ['How many different letters are in the word BANANA?', '3', 'B, A and N.'],
-        ['Turn this digit upside down and it becomes bigger by three.', '6', 'Turn 6 upside down and you get 9.'],
-        ['Double me or square me and you get the same number. I’m greater than zero.', '2', 'Both 2 + 2 and 2 × 2 equal 4.']
-      ],
+      riddles: clone(starterRiddles),
       sameBrain: ['The first thing you’d nick from a fancy hotel room.', 'The one condiment you’d save if all the others had to go.', 'The first thing you’d pack for a day at the beach.', 'The snack you’d buy at a servo on a road trip.'],
       lastWord: ['Things with a handle that fit in a backpack.', 'Things that can melt.', 'Things you can open with one hand.']
     };
@@ -98,14 +113,16 @@
       }
       return true;
     }
-    if (index === 2 && phase === 'play' && (action === 'code' || action === 'no-code')) {
-      if (action === 'code') {
-        if (![0, 1].includes(input?.team) || round.tried.includes(input.team) || !/^\d{3}$/.test(input.code)) return false;
-        if (input.code === config.code.map(([, digit]) => digit).join('')) round.points[input.team] += 1;
-        else round.tried.push(input.team);
-        if (!round.points.includes(1) && round.tried.length < 2) return true;
+    if (index === 2 && phase === 'play' && ['riddle-correct', 'riddle-incorrect', 'riddle-reveal'].includes(action)) {
+      if (action !== 'riddle-reveal') {
+        if (![0, 1].includes(input) || round.tried.includes(input)) return false;
+        if (action === 'riddle-correct') round.points[input] += 1;
+        else {
+          round.tried.push(input);
+          if (round.tried.length < 2) return true;
+        }
       }
-      finishChallenge(game);
+      round.phase = 'review';
       return true;
     }
     if (index === 3 && action === 'match' && phase === 'play') {
@@ -158,9 +175,9 @@
       round.mode = config.charades[step].mode;
       if (phase === 'play') round.prompt = config.charades[step].decks[turn][game.gauntletPlay.card];
     }
-    if (index === 2 && phase !== 'ready') {
-      round.questions = phase === 'complete' ? config.code : config.code.map(([prompt]) => [prompt]);
-      if (phase === 'complete') round.code = config.code.map(([, digit]) => digit).join('');
+    if (index === 2 && ['play', 'review'].includes(phase)) {
+      const riddle = config.riddles[step];
+      round.questions = [phase === 'review' ? riddle : [riddle[0]]];
     }
     if (index === 3 && ['play', 'review'].includes(phase)) round.prompt = config.sameBrain[step];
     if (index === 4 && phase !== 'ready') {
@@ -595,7 +612,7 @@
     };
     const fixed = (input, count, label) => requiredList(input, count, count, label);
     const optionalText = (value, label, limit) => typeof value === 'string' && !value.trim() ? '' : requiredText(value, label, limit);
-    const challenges = data?.gauntletChallenges ?? defaultGauntlet();
+    const challenges = upgradeGauntletChallenges(data?.gauntletChallenges);
     const gauntletChallenges = {
       memory: fixed(challenges.memory, 3, 'Flash Memory').map(item => ({
         photo: photoId(item?.photo),
@@ -608,10 +625,9 @@
         return { mode: heat.mode, decks: fixed(heat.decks, 2, 'Charades packs').map(deck =>
           requiredList(deck, 1, 60, 'Each charades pack').map(prompt => requiredText(prompt, 'Charades prompt', 100))) };
       }),
-      code: fixed(challenges.code, 3, 'Crack the Code').map(([prompt, digit, explanation]) => {
-        if (typeof digit !== 'string' || !/^\d$/.test(digit)) throw new Error('Each code riddle needs one digit from 0 to 9.');
-        return [requiredText(prompt, 'Riddle', 200), digit, optionalText(explanation ?? '', 'Riddle explanation', 160)];
-      }),
+      riddles: fixed(challenges.riddles, 3, 'Riddle Duel').map(([prompt, answer, explanation]) => [
+        requiredText(prompt, 'Riddle', 280), requiredText(answer, 'Riddle answer', 160), optionalText(explanation ?? '', 'Riddle explanation', 160)
+      ]),
       sameBrain: fixed(challenges.sameBrain, 4, 'Same Brain').map(prompt => requiredText(prompt, 'Same Brain prompt', 160)),
       lastWord: fixed(challenges.lastWord, 3, 'Last Word').map(prompt => requiredText(prompt, 'Last Word category', 160))
     };
@@ -674,7 +690,7 @@
 
   const api = { startReaping, prepareReaping, revealTeam, hasElimination, bonusFor, wager, startCall, endCall, startEstimate, revealEstimate, continueEstimate,
     cutoffTeams, requestAdvance, revealElimination, continueElimination, presentPrompt, endFamilyTimer, familyRemaining, titles, stages, clone, value, newGame, selectClue, closeClue, selectTeam, judge, scoreFamily, familyPointOptions, answerKey, parseAnswerSheet, nextPrompt, ranks, advance, audience, normalizeContent,
-    gauntletNames, defaultGauntlet, newGauntlet, playGauntlet, gauntletComplete };
+    gauntletNames, upgradeGauntletChallenges, newGauntlet, playGauntlet, gauntletComplete };
   if (typeof module !== 'undefined') module.exports = api;
   else window.Games = api;
 })();

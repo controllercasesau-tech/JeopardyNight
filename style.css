@@ -475,7 +475,6 @@ dialog::backdrop { background: #17142b9c; }
 .gauntlet-screen h3 { font-size: clamp(1.3rem, 3vw, 2.6rem); line-height: 1.2; }
 .gauntlet-screen p { max-width: 52ch; color: #eee5ff; font-weight: 650; }
 .gauntlet-clock { font-size: clamp(2rem, 7dvh, 5rem); line-height: 1; font-variant-numeric: tabular-nums; color: var(--yellow); }
-.gauntlet-code { color: var(--yellow); font-size: clamp(2.3rem, 8dvh, 5.7rem); font-weight: 850; letter-spacing: .18em; }
 .gauntlet-questions { width: min(100%, 54rem); margin: 0; padding: 0; list-style-position: inside; text-align: left; display: grid; gap: .45rem; }
 .gauntlet-questions li { background: #362961; padding: .56em .8em; border-radius: 8px; font-weight: 720; }
 .gauntlet-questions strong, .gauntlet-questions small { display: block; }
@@ -487,6 +486,7 @@ dialog::backdrop { background: #17142b9c; }
 .gauntlet-form { display: grid; gap: .6rem; }
 .gauntlet-form ol { margin: 0; padding-inline-start: 1.25em; }
 .gauntlet-controls > p { margin-block: .55em; }
+.gauntlet-riddle-team { padding: .45rem 0; }
 .gauntlet-screen.gauntlet-timed-out .gauntlet-image, .gauntlet-screen.gauntlet-timed-out .gauntlet-live-prompt { visibility: hidden; }
 .tv-layout .gauntlet-screen { min-height: 100%; }
 .tv-layout .gauntlet-title span { font-size: clamp(.85rem, 1.65dvh, 1.3rem); }
