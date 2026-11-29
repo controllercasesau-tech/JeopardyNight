@@ -433,6 +433,26 @@ dialog::backdrop { background: #17142b9c; }
 @keyframes suspense-pulse { from { opacity: .6; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .elimination-screen.is-revealed li, .elimination-suspense { animation: none; } }
 .clue-photo { display: block; width: auto; max-width: 100%; max-height: min(53dvh, 640px); object-fit: contain; border-radius: 12px; margin: .65rem auto; }
+.clue-photo[hidden] { display: none; }
+.tv-photo-view {
+  width: 100%; height: 100dvh;
+  gap: clamp(.35rem, 1.15dvh, .9rem); padding: clamp(.45rem, 1.3dvh, 1rem);
+}
+.tv-photo-view .tv-heading h1 { font-size: clamp(1.05rem, 3dvh, 2.25rem); }
+.tv-photo-view .brand-mark { width: clamp(1.6rem, 3.5dvh, 2.5rem); height: clamp(1.6rem, 3.5dvh, 2.5rem); }
+.tv-photo-view .tv-team { min-height: clamp(2.1rem, 5.8dvh, 5rem); }
+.tv-layout .photo-question {
+  height: 100%; min-height: 0; align-content: stretch; grid-template-rows: auto auto minmax(0, 1fr);
+  gap: clamp(.28rem, 1dvh, .8rem); padding: clamp(.5rem, 1.6dvh, 1.25rem);
+}
+.tv-layout .photo-question .question-tag { margin: 0; }
+.tv-layout .photo-question h2 { font-size: clamp(1.2rem, min(3vw, 4.3dvh), 3.15rem); max-width: 48ch; }
+.tv-layout .photo-question .revealed-answer { margin: 0; gap: .12rem; }
+.tv-layout .photo-question .revealed-answer strong { font-size: clamp(1.1rem, 3.6dvh, 2.7rem); }
+.tv-layout .question-photo { position: relative; min-height: 0; }
+.tv-layout .question-photo .clue-photo {
+  position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; margin: 0;
+}
 .editor-pair .clue-photo { max-height: 170px; margin-inline: 0; }
 .editor-photos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
 .editor-photo { display: grid; gap: .4rem; align-content: start; min-width: 0; }

@@ -46,7 +46,11 @@ for the guessing image and Upload answer photo for the reveal image. When
 the answer appears, the reveal image replaces the guessing image if both
 are supplied. With a single clue image, it stays on screen after the reveal.
 Save setup to store both images in the host browser. Export JSON backs
-up the images and questions together.
+up the images and questions together. New uploads keep up to 2560 pixels
+on their longest edge. The TV gives photo clues a larger area, and the
+whole photo stays visible at its original aspect ratio. Previously saved
+images still work. Replace low-resolution uploads with the original files
+to improve their sharpness.
 
 ## Category lineup and Dev mode
 

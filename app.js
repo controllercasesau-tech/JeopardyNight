@@ -127,16 +127,68 @@
   }
 
   const photoKey = id => 'games-night.photo.' + id;
-  const validPhoto = data => typeof data === 'string' && data.length <= 55000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/u.test(data);
-  function photoMarkup(id, source = read(photoKey(id), null)) {
-    return id && validPhoto(source) ? '<img class="clue-photo" src="' + safe(source) + '" alt="Trivia photo">' : '';
+  const validPhoto = data => typeof data === 'string' && data.length <= 6_000_000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/u.test(data);
+  let photoDb;
+
+  function openPhotoDb() {
+    photoDb ??= new Promise((resolve, reject) => {
+      const request = window.indexedDB.open('games-night-photos', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('photos');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    }).catch(failure => {
+      photoDb = null;
+      throw failure;
+    });
+    return photoDb;
+  }
+
+  async function loadPhoto(id) {
+    const legacy = read(photoKey(id), null);
+    if (validPhoto(legacy)) return legacy;
+    const db = await openPhotoDb();
+    return new Promise((resolve, reject) => {
+      const request = db.transaction('photos').objectStore('photos').get(id);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async function savePhotos(photos) {
+    const db = await openPhotoDb();
+    await new Promise((resolve, reject) => {
+      const transaction = db.transaction('photos', 'readwrite');
+      const store = transaction.objectStore('photos');
+      transaction.oncomplete = resolve;
+      transaction.onabort = () => reject(transaction.error);
+      for (const [id, source] of photos) store.put(source, id);
+    });
+  }
+
+  function photoMarkup(id, source) {
+    if (!id) return '';
+    const legacy = source ?? read(photoKey(id), null);
+    const attributes = validPhoto(legacy) ? 'src="' + safe(legacy) + '"' : 'hidden data-photo-id="' + safe(id) + '"';
+    return '<img class="clue-photo" ' + attributes + ' alt="Trivia photo">';
+  }
+
+  function hydratePhotos(root) {
+    for (const image of root.querySelectorAll('img[data-photo-id]')) {
+      loadPhoto(image.dataset.photoId).then(source => {
+        if (!image.isConnected || !validPhoto(source)) return;
+        image.src = source;
+        image.hidden = false;
+        image.removeAttribute('data-photo-id');
+      }).catch(() => { /* Leave unavailable photos hidden. */ });
+    }
   }
 
   function questionCard(question, stage) {
-    return '<section class="question-card">' + (question.label ?
+    return '<section class="question-card' + (question.photo ? ' photo-question' : '') + '">' + (question.label ?
       '<p class="question-tag">' + safe(question.bonus ? 'Bonus · ' + question.label : question.label) + '<span>' + number(question.value) + ' pts' + (question.bonus ? ' wagered' : '') + '</span></p>' :
       '<p class="question-tag">' + engine.titles[stage] + '</p>') +
-      '<h2>' + safe(question.text) + '</h2>' + photoMarkup(question.photo) +
+      '<h2>' + safe(question.text) + '</h2>' +
+      (question.photo ? '<div class="question-photo">' + photoMarkup(question.photo) + '</div>' : '') +
       (question.answer ? '<div class="revealed-answer"><span>Answer</span><strong>' + safe(question.answer) + '</strong></div>' : '') +
       '</section>';
   }
@@ -271,6 +323,8 @@
 
     let screenSignature;
     function render(view) {
+      const photo = view?.preview?.question?.photo || (!view?.phone && view?.question?.photo);
+      frame.className = 'tv-layout' + (photo ? ' tv-photo-view' : '');
       if (!view) {
         frame.innerHTML = '<div class="tv-body tv-opening">' + welcomeScreen([]) + '</div>';
         return;
@@ -280,6 +334,7 @@
         screenSignature = undefined;
         frame.innerHTML = '<header class="tv-heading"><div class="brand-mark">G</div><h1>Dev preview</h1></header>' +
           '<div class="tv-body">' + questionCard(view.preview.question, view.preview.stage) + '</div>';
+        hydratePhotos(frame);
         return;
       }
       if (stage === 0 && view.board && !view.board.used.length && !view.question && !view.bonusPending && !view.openingTeam) {
@@ -329,6 +384,7 @@
           '<div class="tv-team' + (view.selected === team.id ? ' is-selected' : '') + '" ' + tone(team.id) + '><span>' + safe(team.name) +
           '</span><strong>' + number(team.score) + '</strong>' + (view.selected === team.id ? '<small>Buzzed in</small>' : '') + '</div>'
         ).join('') + '</footer>' : '');
+      hydratePhotos(frame);
       tickClocks();
     }
 
@@ -493,6 +549,7 @@
       '<button type="button" class="icon-close" aria-label="Close" data-action="dismiss">×</button></div>' + contents;
     modal.setAttribute('aria-labelledby', 'dialog-title');
     if (!modal.open) modal.showModal();
+    hydratePhotos(modal);
   }
 
   function openTv() {
@@ -553,6 +610,7 @@
     };
     const preview = modal.querySelector('.dev-preview');
     preview.innerHTML = questionCard(devPreview.question, devPreview.stage);
+    hydratePhotos(preview);
     const revealButton = modal.querySelector('[data-action="dev-reveal"]');
     revealButton.disabled = !answer && !answerPhoto;
     revealButton.textContent = reveal ? 'Hide answer' : 'Reveal answer';
@@ -834,6 +892,7 @@
         button(actionLabels[stage], 'advance-modal', { variant: 'footer-next', disabled: Boolean(state.clue || state.estimate || state.welcome || state.elimination) || (stage === 2 && (state.current !== state.content.family.length - 1 || !state.familyEntries)) })) +
       '</div></footer></main>' + (state.phone ? '<div class="phone-overlay">' + phoneCard(engine.audience(state).phone, true) + '</div>' : '');
     if (state.phone) app.querySelectorAll('.topbar, .host-layout').forEach(item => { item.inert = true; });
+    hydratePhotos(app);
     tickClocks();
   }
 
@@ -877,15 +936,16 @@
     const bitmap = await createImageBitmap(file);
     try {
       const canvas = document.createElement('canvas');
-      let scale = Math.min(1, 1250 / Math.max(bitmap.width, bitmap.height));
-      for (let attempt = 0; attempt < 12; attempt++) {
+      let scale = Math.min(1, 2560 / Math.max(bitmap.width, bitmap.height));
+      for (let attempt = 0; attempt < 5; attempt++) {
         canvas.width = Math.max(1, Math.round(bitmap.width * scale));
         canvas.height = Math.max(1, Math.round(bitmap.height * scale));
         const context = canvas.getContext('2d');
         context.fillStyle = '#fff';
         context.fillRect(0, 0, canvas.width, canvas.height);
+        context.imageSmoothingQuality = 'high';
         context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-        const source = canvas.toDataURL('image/jpeg', .78);
+        const source = canvas.toDataURL('image/jpeg', .92);
         if (validPhoto(source)) return source;
         scale *= .8;
       }
@@ -1192,7 +1252,7 @@
     }
   });
 
-  modal.addEventListener('click', event => {
+  modal.addEventListener('click', async event => {
     const target = event.target.closest('[data-action]');
     if (!target || target.disabled) return;
     switch (target.dataset.action) {
@@ -1249,41 +1309,51 @@
       case 'import': modal.querySelector('[data-field="import-file"]').click(); break;
       case 'template':
       case 'export': {
-        const data = target.dataset.action === 'template' ? engine.normalizeContent(window.sampleGames) : engine.normalizeContent(draft);
-        const photos = {};
-        for (const id of photoIds(data)) {
-          const source = draftPhotos.get(id) ?? read(photoKey(id), null);
-          if (id && validPhoto(source)) photos[id] = source;
+        try {
+          const data = engine.normalizeContent(target.dataset.action === 'template' ? window.sampleGames : draft);
+          const photos = {};
+          for (const id of photoIds(data)) {
+            const source = draftPhotos.get(id) ?? await loadPhoto(id);
+            if (validPhoto(source)) photos[id] = source;
+          }
+          if (Object.keys(photos).length) data.photos = photos;
+          const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = 'games-night-questions.json';
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch {
+          error('Could not read saved photos for the export.');
         }
-        if (Object.keys(photos).length) data.photos = photos;
-        const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = 'games-night-questions.json';
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
         break;
       }
-      case 'save-setup':
+      case 'save-setup': {
+        target.disabled = true;
+        const activeDraft = draft;
         try {
           const content = engine.normalizeContent(draft);
           const names = validTeamNames(draftNames);
-          for (const id of photoIds(content)) {
-            if (draftPhotos.has(id) && !write(photoKey(id), draftPhotos.get(id))) {
-              throw new Error('Browser storage is full. Free up space or use fewer photos before saving.');
-            }
+          const penalty = draftPenalty;
+          const photos = [...photoIds(content)].filter(id => draftPhotos.has(id)).map(id => [id, draftPhotos.get(id)]);
+          if (photos.length) {
+            await savePhotos(photos).catch(() => { throw new Error('Could not save photos to browser storage.'); });
           }
+          if (!modal.open || draft !== activeDraft) return;
           modal.close();
           change(game => {
             game.content = content;
-            game.penalty = draftPenalty;
+            game.penalty = penalty;
             game.teams.forEach((team, id) => { team.name = names[id]; });
             if (game.stage === 3) game.current = Math.min(game.current, content.gauntlet.length - 1);
           });
         } catch (failure) {
           error(failure.message);
+        } finally {
+          target.disabled = false;
         }
         break;
+      }
       case 'reset-modal': resetModal(); break;
       case 'reset':
         modal.close();
