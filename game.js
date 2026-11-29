@@ -4,6 +4,172 @@
   const bonusFor = (content, round) => content.bonus?.[round] ?? [[2, 2], [3, 3]][round];
   const clone = value => JSON.parse(JSON.stringify(value));
   const value = (round, row) => (round + 1) * (row + 1) * 100;
+  const gauntletNames = ['Flash Memory', 'Say It, Show It', 'Crack the Code', 'Same Brain', 'Last Word'];
+  const photoId = value => typeof value === 'string' && /^[a-f0-9-]{36}$/u.test(value) ? value : null;
+
+  function defaultGauntlet() {
+    return {
+      memory: Array.from({ length: 3 }, () => ({ photo: null, questions: Array.from({ length: 3 }, () => ['', '']) })),
+      charades: [
+        { mode: 'say', decks: [
+          ['Airport security tray', 'Air fryer', 'Car wash', 'Bubble tea', 'Emergency exit', 'Rice cooker', 'Receipt', 'Doorbell', 'Wrong number', 'Roller coaster'],
+          ['Hotel key card', 'Microwave', 'Drive-through', 'Iced coffee', 'Boarding pass', 'Toaster', 'Shopping list', 'Alarm clock', 'Missed call', 'Water slide']
+        ] },
+        { mode: 'show', decks: [
+          ['Pushing a trolley with one dodgy wheel', 'Opening a bag of chips quietly', 'Stepping on Lego', 'Blowing on a hot pie', 'Trying on shoes', 'Losing an umbrella in the wind', 'Dropping your phone on your face', 'A dog chasing its tail', 'Missing the bus', 'A robot running out of battery'],
+          ['Dragging a suitcase with a broken wheel', 'Sneaking the last biscuit', 'Walking on hot sand', 'Eating ice cream too fast', 'Trying on tight jeans', 'Putting on a fitted sheet', 'Taking a selfie in the wind', 'A cat knocking over a glass', 'Chasing a runaway hat', 'A phone on one percent']
+        ] },
+        { mode: 'show', decks: [
+          ['Fighting a doona cover', 'Parallel parking', 'Carrying too many grocery bags', 'Trying to kill a mosquito', 'Looking for glasses on your head', 'Sneaking in late', 'Bowling a gutter ball', 'A chicken crossing the road', 'Stirring bubble tea', 'Opening a stuck jar'],
+          ['Folding a camping chair', 'Reversing a trailer', 'Balancing too many plates', 'Swatting a fly', 'Looking for a phone in your hand', 'Getting caught in the rain', 'Missing an easy putt', 'A penguin slipping on ice', 'Drinking through a tiny straw', 'Shaking a ketchup bottle']
+        ] }
+      ],
+      code: [
+        ['How many different letters are in the word BANANA?', '3', 'B, A and N.'],
+        ['Turn this digit upside down and it becomes bigger by three.', '6', 'Turn 6 upside down and you get 9.'],
+        ['Double me or square me and you get the same number. I’m greater than zero.', '2', 'Both 2 + 2 and 2 × 2 equal 4.']
+      ],
+      sameBrain: ['The first thing you’d nick from a fancy hotel room.', 'The one condiment you’d save if all the others had to go.', 'The first thing you’d pack for a day at the beach.', 'The snack you’d buy at a servo on a road trip.'],
+      lastWord: ['Things with a handle that fit in a backpack.', 'Things that can melt.', 'Things you can open with one hand.']
+    };
+  }
+
+  function newGauntlet(index = 0) {
+    return { index, step: 0, phase: 'ready', points: [0, 0], turn: 0 };
+  }
+
+  function memoryReady(item) {
+    return Boolean(item.photo && item.questions.every(([prompt, answer]) => prompt.trim() && answer.trim()));
+  }
+
+  function finishChallenge(game) {
+    const round = game.gauntletPlay;
+    const [a, b] = round.points;
+    round.winner = a === b ? null : game.active[a > b ? 0 : 1];
+    if (round.winner !== null) game.scores[round.winner] += 1;
+    round.phase = 'complete';
+    delete round.deadline;
+  }
+
+  function playGauntlet(game, action, input, now = Date.now()) {
+    const round = game.gauntletPlay;
+    if (game.stage !== 3 || !round || game.estimate) return false;
+    const { index, phase, step, turn } = round;
+    const config = game.content.gauntletChallenges;
+    if (action === 'start' && phase === 'ready') {
+      if (index === 0) {
+        if (!memoryReady(config.memory[step])) return false;
+        Object.assign(round, { phase: 'viewing', deadline: now + 12000 });
+      } else {
+        round.phase = 'play';
+        if (index === 1) Object.assign(round, { card: 0, deadline: now + 30000 });
+        if (index === 2) round.tried = [];
+        if (index === 4) Object.assign(round, { turn: step % 2, rotation: 0, deadline: now + 5000 });
+      }
+      return true;
+    }
+    if (action === 'expire' && round.deadline != null && now >= round.deadline) {
+      if (phase === 'viewing' && now < round.deadline + 30000) {
+        round.phase = 'answering';
+        round.deadline += 30000;
+      } else {
+        round.phase = index === 0 ? 'scoring' : index === 1 ? 'review' : 'expired';
+        delete round.deadline;
+      }
+      return true;
+    }
+    if (action === 'next' && phase === 'complete' && index < gauntletNames.length - 1) {
+      game.gauntletPlay = newGauntlet(index + 1);
+      return true;
+    }
+    if (index === 0 && action === 'score' && phase === 'scoring') {
+      if (!Array.isArray(input) || input.length !== 2 || input.some(score => !Number.isInteger(score) || score < 0 || score > 3)) return false;
+      round.points = round.points.map((score, team) => score + input[team]);
+      round.phase = 'review';
+      return true;
+    }
+    if (index === 1 && phase === 'play' && (action === 'correct' || action === 'pass')) {
+      if (now >= round.deadline) return false;
+      if (action === 'correct') round.points[turn] += 1;
+      round.card += 1;
+      if (round.card >= config.charades[step].decks[turn].length) {
+        delete round.deadline;
+        round.phase = 'review';
+      }
+      return true;
+    }
+    if (index === 2 && phase === 'play' && (action === 'code' || action === 'no-code')) {
+      if (action === 'code') {
+        if (![0, 1].includes(input?.team) || round.tried.includes(input.team) || !/^\d{3}$/.test(input.code)) return false;
+        if (input.code === config.code.map(([, digit]) => digit).join('')) round.points[input.team] += 1;
+        else round.tried.push(input.team);
+        if (!round.points.includes(1) && round.tried.length < 2) return true;
+      }
+      finishChallenge(game);
+      return true;
+    }
+    if (index === 3 && action === 'match' && phase === 'play') {
+      if (!Array.isArray(input) || input.length !== 2 || input.some(match => typeof match !== 'boolean')) return false;
+      round.points = round.points.map((score, team) => score + Number(input[team]));
+      round.phase = 'review';
+      return true;
+    }
+    if (index === 4 && ['play', 'expired'].includes(phase)) {
+      if (action === 'pass-turn') {
+        Object.assign(round, { turn: 1 - turn, rotation: round.rotation + 1, phase: 'play', deadline: now + 5000 });
+        return true;
+      }
+      if (action === 'lose-turn') {
+        round.points[1 - turn] += 1;
+        round.heatWinner = game.active[1 - turn];
+        round.phase = 'review';
+        delete round.deadline;
+        return true;
+      }
+    }
+    if (action !== 'continue' || phase !== 'review') return false;
+    if (index === 1 && turn === 0) {
+      round.turn = 1;
+      round.phase = 'ready';
+      return true;
+    }
+    const playSpare = index === 3 && step === 2 && round.points[0] === round.points[1];
+    if ((step >= 2 && !playSpare) || (index === 4 && round.points.includes(2))) {
+      finishChallenge(game);
+    } else {
+      Object.assign(round, { step: step + 1, phase: 'ready', turn: 0 });
+    }
+    return true;
+  }
+
+  function gauntletAudience(game) {
+    const { index, step, phase, points, turn, deadline, winner, heatWinner } = game.gauntletPlay;
+    const config = game.content.gauntletChallenges;
+    const round = { index, step, phase, points, deadline, winner, heatWinner, team: game.active[turn] };
+    if (index === 0) {
+      const item = config.memory[step];
+      round.ready = memoryReady(item);
+      if (['viewing', 'review'].includes(phase)) round.photo = item.photo;
+      if (['answering', 'scoring', 'review'].includes(phase)) {
+        round.questions = phase === 'review' ? item.questions : item.questions.map(([prompt]) => [prompt]);
+      }
+    }
+    if (index === 1) {
+      round.mode = config.charades[step].mode;
+      if (phase === 'play') round.prompt = config.charades[step].decks[turn][game.gauntletPlay.card];
+    }
+    if (index === 2 && phase !== 'ready') {
+      round.questions = phase === 'complete' ? config.code : config.code.map(([prompt]) => [prompt]);
+      if (phase === 'complete') round.code = config.code.map(([, digit]) => digit).join('');
+    }
+    if (index === 3 && ['play', 'review'].includes(phase)) round.prompt = config.sameBrain[step];
+    if (index === 4 && phase !== 'ready') {
+      round.prompt = config.lastWord[step];
+      round.speaker = Math.floor(game.gauntletPlay.rotation / 2) % 2 + 1;
+      if (phase === 'review' || phase === 'complete') round.team = heatWinner;
+    }
+    return round;
+  }
 
   function newGame(content, names, penalty = true) {
     return {
@@ -18,6 +184,7 @@
       elimination: null,
       openingOrder: null,
       familyDeadline: null,
+      gauntletPlay: null,
       teams: names.map((name, id) => ({ id, name })),
       scores: [0, 0, 0, 0],
       active: names.map((_, index) => index),
@@ -62,7 +229,7 @@
   }
 
   function selectTeam(game, id) {
-    if (game.clue?.bonus || !game.active.includes(id) || game.tried.includes(id) || game.judged || game.showAnswer || game.stage === 2) return false;
+    if (game.gauntletPlay || game.clue?.bonus || !game.active.includes(id) || game.tried.includes(id) || game.judged || game.showAnswer || game.stage === 2) return false;
     if (game.stage < 2 ? !game.clue : !game.presented) return false;
     game.selected = game.selected === id ? null : id;
     return true;
@@ -113,7 +280,7 @@
   }
 
   function presentPrompt(game, now = Date.now()) {
-    if (game.stage < 2 || game.stage > 3 || game.presented || game.estimate || game.phone) return false;
+    if (game.stage < 2 || game.stage > 3 || game.presented || game.estimate || game.phone || game.gauntletPlay) return false;
     game.presented = true;
     if (game.stage === 2) game.familyDeadline = now + 30000;
     return true;
@@ -144,6 +311,7 @@
   }
 
   function nextPrompt(game) {
+    if (game.gauntletPlay) return false;
     const prompts = game.stage === 2 ? game.content.family : game.content.gauntlet;
     if (game.stage < 2 || game.stage > 3 || !game.presented || (game.stage === 2 && !game.familyEntries) || game.current >= prompts.length - 1) return false;
     game.current += 1;
@@ -209,7 +377,12 @@
 
   function stageReady(game) {
     return game.stage < 4 && !game.clue && !game.phone && !game.welcome && !game.elimination &&
+      (game.stage !== 3 || !game.gauntletPlay || gauntletComplete(game)) &&
       (game.stage !== 2 || (game.current === game.content.family.length - 1 && Boolean(game.familyEntries)));
+  }
+
+  function gauntletComplete(game) {
+    return game.gauntletPlay?.index === gauntletNames.length - 1 && game.gauntletPlay.phase === 'complete';
   }
 
   function cutoffTeams(game) {
@@ -282,6 +455,7 @@
 
   function requestAdvance(game, chosen) {
     if (!stageReady(game) || game.estimate) return false;
+    if (game.stage === 3 && game.gauntletPlay && game.scores[chosen] !== Math.max(...game.active.map(id => game.scores[id]))) return false;
     if (!hasElimination(game)) return advance(game, chosen);
     if (!game.active.includes(chosen)) return false;
     game.elimination = { chosen, revealed: false };
@@ -319,6 +493,8 @@
     game.current = 0;
     game.used = [];
     if (game.stage === 2 || game.stage === 3) game.scores = [0, 0, 0, 0];
+    if (game.stage === 3 && game.active.length === 2 && game.content.gauntletChallenges) game.gauntletPlay = newGauntlet();
+    if (game.stage === 4) game.gauntletPlay = null;
     clearPrompt(game);
     return true;
   }
@@ -376,6 +552,10 @@
       view.total = game.content.family.length;
       if (presented) view.family = { prompt, entries: game.familyEntries ?? null, deadline: game.familyDeadline ?? null };
     } else if (stage === 3) {
+      if (game.gauntletPlay) {
+        view.gauntlet = gauntletAudience(game);
+        return view;
+      }
       view.position = current + 1;
       view.total = game.content.gauntlet.length;
       if (presented) {
@@ -404,7 +584,6 @@
       if (!Array.isArray(input) || input.length < min || input.length > max) throw new Error(label + ' has an invalid number of entries.');
       return input;
     };
-    const photoId = value => typeof value === 'string' && /^[a-f0-9-]{36}$/u.test(value) ? value : null;
     const pair = (item, label) => {
       const question = requiredText(item?.[0], label + ' question');
       const answer = requiredText(item?.[1], label + ' answer', 160);
@@ -413,6 +592,28 @@
       if (answerPhoto) return [question, answer, cluePhoto, answerPhoto];
       if (cluePhoto) return [question, answer, cluePhoto];
       return [question, answer];
+    };
+    const fixed = (input, count, label) => requiredList(input, count, count, label);
+    const optionalText = (value, label, limit) => typeof value === 'string' && !value.trim() ? '' : requiredText(value, label, limit);
+    const challenges = data?.gauntletChallenges ?? defaultGauntlet();
+    const gauntletChallenges = {
+      memory: fixed(challenges.memory, 3, 'Flash Memory').map(item => ({
+        photo: photoId(item?.photo),
+        questions: fixed(item?.questions, 3, 'Flash Memory questions').map(([prompt, answer]) => [
+          optionalText(prompt, 'Memory question', 160), optionalText(answer, 'Memory answer', 160)
+        ])
+      })),
+      charades: fixed(challenges.charades, 3, 'Say It, Show It').map(heat => {
+        if (!['say', 'show'].includes(heat?.mode)) throw new Error('Choose Say It or Show It for each heat.');
+        return { mode: heat.mode, decks: fixed(heat.decks, 2, 'Charades packs').map(deck =>
+          requiredList(deck, 1, 60, 'Each charades pack').map(prompt => requiredText(prompt, 'Charades prompt', 100))) };
+      }),
+      code: fixed(challenges.code, 3, 'Crack the Code').map(([prompt, digit, explanation]) => {
+        if (typeof digit !== 'string' || !/^\d$/.test(digit)) throw new Error('Each code riddle needs one digit from 0 to 9.');
+        return [requiredText(prompt, 'Riddle', 200), digit, optionalText(explanation ?? '', 'Riddle explanation', 160)];
+      }),
+      sameBrain: fixed(challenges.sameBrain, 4, 'Same Brain').map(prompt => requiredText(prompt, 'Same Brain prompt', 160)),
+      lastWord: fixed(challenges.lastWord, 3, 'Last Word').map(prompt => requiredText(prompt, 'Last Word category', 160))
     };
     return {
       rounds: requiredList(data?.rounds, 2, 2, 'Jeopardy').map((round, index) =>
@@ -444,7 +645,8 @@
         }
         return question;
       }),
-      gauntlet: requiredList(data?.gauntlet, 5, 8, 'The Gauntlet').map((item, index) => pair(item, 'Gauntlet question ' + (index + 1)))
+      gauntlet: requiredList(data?.gauntlet, 5, 8, 'Gauntlet spare questions').map((item, index) => pair(item, 'Gauntlet question ' + (index + 1))),
+      gauntletChallenges
     };
   }
 
@@ -471,7 +673,8 @@
   }
 
   const api = { startReaping, prepareReaping, revealTeam, hasElimination, bonusFor, wager, startCall, endCall, startEstimate, revealEstimate, continueEstimate,
-    cutoffTeams, requestAdvance, revealElimination, continueElimination, presentPrompt, endFamilyTimer, familyRemaining, titles, stages, clone, value, newGame, selectClue, closeClue, selectTeam, judge, scoreFamily, familyPointOptions, answerKey, parseAnswerSheet, nextPrompt, ranks, advance, audience, normalizeContent };
+    cutoffTeams, requestAdvance, revealElimination, continueElimination, presentPrompt, endFamilyTimer, familyRemaining, titles, stages, clone, value, newGame, selectClue, closeClue, selectTeam, judge, scoreFamily, familyPointOptions, answerKey, parseAnswerSheet, nextPrompt, ranks, advance, audience, normalizeContent,
+    gauntletNames, defaultGauntlet, newGauntlet, playGauntlet, gauntletComplete };
   if (typeof module !== 'undefined') module.exports = api;
   else window.Games = api;
 })();

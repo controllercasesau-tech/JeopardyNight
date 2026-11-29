@@ -76,7 +76,16 @@
   }
 
   let onFamilyTimeUp;
+  let onGauntletTimeUp;
   let liveFamilyDeadline;
+  function tickGauntletClock(root, now) {
+    for (const clock of root.querySelectorAll('[data-gauntlet-clock]')) {
+      const seconds = Math.max(0, Math.ceil((Number(clock.dataset.gauntletClock) - now) / 1000));
+      clock.textContent = seconds ? seconds + 's' : 'Time';
+      clock.closest('.gauntlet-screen').classList.toggle('gauntlet-timed-out', !seconds);
+    }
+  }
+
   function tickClocks() {
     tickPhone();
     for (const clock of app.querySelectorAll('[data-family-deadline]')) {
@@ -97,6 +106,9 @@
       const scoring = app.querySelector('[data-family-scoring]');
       if (scoring) scoring.disabled = seconds > 0;
     }
+    const now = Date.now();
+    tickGauntletClock(app, now);
+    onGauntletTimeUp?.(now);
   }
   setInterval(tickClocks, 100);
 
@@ -191,6 +203,53 @@
       (question.photo ? '<div class="question-photo">' + photoMarkup(question.photo) + '</div>' : '') +
       (question.answer ? '<div class="revealed-answer"><span>Answer</span><strong>' + safe(question.answer) + '</strong></div>' : '') +
       '</section>';
+  }
+
+  const gauntletRules = [
+    'Study the photo for 12 seconds. When it disappears, write your team’s answers in 30 seconds.',
+    'One player faces the TV and gives clues. Their teammate faces away and guesses. Swap roles each heat.',
+    'Solve the three riddles and buzz in with the digits in order. Each team gets one attempt.',
+    'Write one answer each in secret. Reveal together. Your team scores a match if both answers mean the same thing.',
+    'Alternate teams and speakers. You have five seconds to give a valid answer nobody has used.'
+  ];
+
+  function gauntletScreen(round, teams) {
+    const { index, phase } = round;
+    const name = id => safe(teams.find(team => team.id === id)?.name);
+    const tally = '<div class="gauntlet-tally">' + teams.map((team, i) =>
+      '<span ' + tone(team.id) + '>' + safe(team.name) + '<b>' + round.points[i] + '</b></span>').join('') + '</div>';
+    const status = ['Photo ', 'Heat ', '', 'Prompt ', 'Heat '][index];
+    const clock = round.deadline == null ? '' : '<strong class="gauntlet-clock" data-gauntlet-clock="' + round.deadline + '"></strong>';
+    const photo = round.photo ? '<div class="gauntlet-image question-photo">' + photoMarkup(round.photo) + '</div>' : '';
+    const questions = round.questions ? '<ol class="gauntlet-questions">' + round.questions.map(([prompt, answer, explanation]) =>
+      '<li><span>' + safe(prompt) + '</span>' + (answer === undefined ? '' : '<strong>' + safe(answer) + '</strong>') +
+      (explanation ? '<small>' + safe(explanation) + '</small>' : '') + '</li>').join('') + '</ol>' : '';
+    const charadeMode = round.mode === 'say' ? 'Describe it' : 'Act it out silently';
+    let body;
+    if (phase === 'ready') {
+      body = '<p>' + gauntletRules[index] + '</p>' + (index === 1 ? '<h3>' + name(round.team) + ' · ' + charadeMode + '</h3>' : '');
+    } else if (phase === 'complete') {
+      body = (round.code ? '<div class="gauntlet-code" aria-label="Correct code">' + safe(round.code) + '</div>' + questions : '') +
+        '<h3>' + (round.winner == null ? 'Draw' : name(round.winner) + ' wins the point') + '</h3>' + (index === 2 ? '' : tally);
+    } else if (index === 0) {
+      body = (phase === 'viewing' ? '<p class="gauntlet-live-prompt">Study the photo</p>' :
+        phase === 'scoring' ? '<p>Pens down</p>' : phase === 'review' ? '<p>Answers</p>' : '<p>Write one set of answers per team</p>') +
+        photo + questions + (phase === 'review' ? tally : '');
+    } else if (index === 1) {
+      body = '<p>' + name(round.team) + ' · ' + charadeMode + '</p>' + (phase === 'play' ?
+        '<h3 class="gauntlet-live-prompt">' + safe(round.prompt) + '</h3>' : '<h3>Heat finished</h3>' + tally);
+    } else if (index === 2) {
+      body = questions;
+    } else if (index === 3) {
+      body = '<h3>' + safe(round.prompt) + '</h3>' + (phase === 'review' ? tally : '<p>Write privately, then reveal together.</p>');
+    } else {
+      body = '<h3>' + safe(round.prompt) + '</h3>' + (phase === 'review' ? '<p>' + name(round.heatWinner) + ' wins the heat</p>' + tally :
+        '<p>' + name(round.team) + ' · Player ' + round.speaker + (phase === 'expired' ? ' · Time' : '') + '</p>');
+    }
+    return '<section class="gauntlet-screen gauntlet-' + index + (round.photo ? ' with-photo' : '') +
+      '" data-gauntlet-phase="' + phase + '"><div class="gauntlet-title"><span>Game ' + (index + 1) + ' of 5' +
+      (status && phase !== 'complete' ? ' · ' + status + (round.step + 1) : '') + '</span><h2>' + engine.gauntletNames[index] +
+      '</h2></div>' + body + clock + '</section>';
   }
 
   function summary(view, animate = false) {
@@ -323,7 +382,7 @@
 
     let screenSignature;
     function render(view) {
-      const photo = view?.preview?.question?.photo || (!view?.phone && view?.question?.photo);
+      const photo = view?.preview?.question?.photo || view?.preview?.gauntlet?.photo || view?.gauntlet?.photo || (!view?.phone && view?.question?.photo);
       frame.className = 'tv-layout' + (photo ? ' tv-photo-view' : '');
       if (!view) {
         frame.innerHTML = '<div class="tv-body tv-opening">' + welcomeScreen([]) + '</div>';
@@ -333,8 +392,10 @@
       if (view.preview) {
         screenSignature = undefined;
         frame.innerHTML = '<header class="tv-heading"><div class="brand-mark">G</div><h1>Dev preview</h1></header>' +
-          '<div class="tv-body">' + questionCard(view.preview.question, view.preview.stage) + '</div>';
+          '<div class="tv-body">' + (view.preview.gauntlet ? gauntletScreen(view.preview.gauntlet, view.preview.teams) :
+            questionCard(view.preview.question, view.preview.stage)) + '</div>';
         hydratePhotos(frame);
+        tickClocks();
         return;
       }
       if (stage === 0 && view.board && !view.board.used.length && !view.question && !view.bonusPending && !view.openingTeam) {
@@ -363,6 +424,8 @@
         body = '<section class="tv-wait"><h2>Bonus clue</h2><p>Place your wager.</p></section>';
       } else if (view.question) {
         body = questionCard(view.question, stage);
+      } else if (view.gauntlet) {
+        body = gauntletScreen(view.gauntlet, view.teams);
       } else if (view.board) {
         body = boardPicker(view) + makeBoard(view.board.categories, stage, view.board.used, false);
       } else if (view.family) {
@@ -402,6 +465,11 @@
   const saved = read(hostKey, null);
   let state = saved?.game ?? engine.newGame(engine.clone(window.sampleGames), ['Team 1', 'Team 2', 'Team 3', 'Team 4']);
   function upgradeState(game) {
+    game.content.gauntletChallenges ??= engine.defaultGauntlet();
+    if (game.stage === 3 && game.active.length === 2 && !game.presented && !game.current && !game.estimate &&
+        game.active.every(id => game.scores[id] === 0)) {
+      game.gauntletPlay ??= engine.newGauntlet();
+    }
     if (game.stage > 1 && game.phone) game.phone = null;
     const freshBoard = game.stage === 0 && !game.clue && !game.used.length && game.openingTeam == null;
     if (game.estimate?.purpose === 'opening' && !game.estimate.openingGroups) game.estimate = null;
@@ -499,6 +567,7 @@
   document.body.append(modal);
 
   let devPreview = null;
+  let devGauntlet = null;
   let devSelection = '0:0:0';
 
   function broadcast() {
@@ -582,7 +651,11 @@
         }))
       },
       {
-        label: 'Gauntlet',
+        label: 'Gauntlet challenges',
+        clues: engine.gauntletNames.map((name, index) => ({ id: 'challenge:' + index, challenge: index, name }))
+      },
+      {
+        label: 'Gauntlet spare trivia',
         clues: content.gauntlet.map((pair, index) => ({
           id: 'gauntlet:' + index, stage: 3, pair, name: 'Question ' + (index + 1)
         }))
@@ -602,6 +675,18 @@
     const selected = devQuestions().flatMap(group => group.clues).find(clue => clue.id === id);
     if (!selected) return;
     devSelection = id;
+    const revealButton = modal.querySelector('[data-action="dev-reveal"]');
+    revealButton.hidden = selected.challenge !== undefined;
+    if (revealButton.hidden) {
+      devGauntlet = {
+        stage: 3, teams: state.teams.length > 1 ? state.teams : [...state.teams, { id: 1, name: 'Team 2' }],
+        active: state.active.length === 2 ? [...state.active] : [0, 1],
+        scores: [0, 0, 0, 0], content: state.content, gauntletPlay: engine.newGauntlet(selected.challenge)
+      };
+      renderDevGauntlet();
+      return;
+    }
+    devGauntlet = null;
     const [text, answer, cluePhoto, answerPhoto] = selected.pair;
     devPreview = {
       stage: selected.stage,
@@ -611,7 +696,6 @@
     const preview = modal.querySelector('.dev-preview');
     preview.innerHTML = questionCard(devPreview.question, devPreview.stage);
     hydratePhotos(preview);
-    const revealButton = modal.querySelector('[data-action="dev-reveal"]');
     revealButton.disabled = !answer && !answerPhoto;
     revealButton.textContent = reveal ? 'Hide answer' : 'Reveal answer';
     revealButton.dataset.id = reveal ? 'hide' : 'show';
@@ -634,6 +718,7 @@
 
   modal.addEventListener('close', () => {
     if (!devPreview) return;
+    devGauntlet = null;
     devPreview = null;
     broadcast();
   });
@@ -658,6 +743,7 @@
     if (stage === 4) return summary(view);
     if (view.elimination) return eliminationScreen(view);
     if (view.estimate) return estimateScreen(view);
+    if (view.gauntlet) return gauntletScreen(view.gauntlet, view.teams);
     if (view.reaping) return reapingScreen(view.reaping);
     if (view.welcome) {
       return welcomeScreen([], true) + '<div class="welcome-actions">' +
@@ -781,6 +867,7 @@
   });
 
   app.addEventListener('submit', event => {
+    if (submitGauntlet(event)) return;
     if (event.target.id === 'reaping-form') {
       event.preventDefault();
       const values = new FormData(event.target);
@@ -836,7 +923,112 @@
       button('Cancel estimate', 'estimate-cancel', { variant: 'quiet wide' }) + '</section>';
   }
 
-  function hostControls() {
+  function gauntletControls(game, view, preview = false) {
+    const { index, step, phase, ready, team } = view.gauntlet;
+    const names = view.teams.map(item => safe(item.name));
+    const config = game.content.gauntletChallenges;
+    const next = (label, action, variant = 'primary wide') => button(label, 'gauntlet-' + action, { variant });
+    let controls;
+    if (phase === 'ready') {
+      const start = ['Show photo · 12s', 'Start heat · 30s', 'Show riddles', 'Show prompt', 'Start heat · 5s'][index];
+      controls = index === 0 && !ready ? '<p>Upload a photo and write three questions and answers for Photo ' + (step + 1) + '.</p>' +
+        next('Edit Flash Memory', 'setup') : next(start, 'start');
+    } else if (phase === 'complete') {
+      controls = preview ? next('Replay this game', 'replay') : index < 4 ? next('Next game', 'next') :
+        (engine.cutoffTeams(game).length > 1 ? button('Play Fermi tiebreaker', 'estimate-start', { variant: 'primary wide' }) :
+          next('Reveal final leaderboard', 'finish'));
+    } else if (phase === 'review') {
+      controls = next(index === 1 && game.gauntletPlay.turn === 0 ? 'Next team' : 'Continue', 'continue');
+    } else if (index === 0 && phase === 'scoring') {
+      controls = '<form id="gauntlet-score" class="gauntlet-form"><div class="answer-preview"><span class="eyebrow">Host answers</span><ol>' +
+        config.memory[step].questions.map(([, answer]) => '<li>' + safe(answer) + '</li>').join('') + '</ol></div>' +
+        names.map((name, i) => '<label class="field"><span>' + name + ' correct</span><select name="score-' + i + '">' +
+          [0, 1, 2, 3].map(score => '<option>' + score + '</option>').join('') + '</select></label>').join('') +
+        '<button class="button primary wide">Score &amp; reveal photo</button></form>';
+    } else if (index === 1) {
+      controls = '<div class="judging">' + next('Correct', 'correct', 'correct') + next('Pass', 'pass', 'quiet') + '</div>';
+    } else if (index === 2) {
+      controls = '<form id="gauntlet-code" class="gauntlet-form"><label class="field"><span>Team that buzzed in</span><select name="team">' +
+        names.map((name, i) => '<option value="' + i + '"' + (game.gauntletPlay.tried.includes(i) ? ' disabled' : '') + '>' + name + '</option>').join('') +
+        '</select></label><label class="field"><span>Three-digit guess</span><input name="code" inputmode="numeric" pattern="[0-9]{3}" maxlength="3" required></label>' +
+        '<button class="button primary wide">Check code</button></form>' +
+        (game.gauntletPlay.tried.length ? '<p>Incorrect. The other team can buzz in.</p>' : '') + next('Reveal without awarding a point', 'no-code', 'quiet wide');
+    } else if (index === 3) {
+      controls = '<form id="gauntlet-match" class="gauntlet-form"><p>Tick each team whose players gave matching answers.</p>' +
+        names.map((name, i) => '<label class="check"><input type="checkbox" name="match-' + i + '"> ' + name + ' matched</label>').join('') +
+        '<button class="button primary wide">Score matches</button></form>';
+    } else if (index === 4) {
+      const other = view.teams.find(item => item.id !== team);
+      controls = '<p>' + (phase === 'expired' ? 'Time is up. Make the call for the last answer.' : 'Pass the turn as soon as you hear a valid answer.') + '</p>' +
+        next('Accept &amp; pass', 'pass-turn') + next('Award heat to ' + safe(other?.name), 'lose-turn', 'incorrect wide');
+    } else {
+      controls = '<p>' + (phase === 'viewing' ? 'The photo hides when the clock ends.' : 'Collect one set of written answers per team.') + '</p>';
+    }
+    return '<section class="card control-card gauntlet-controls"><div class="card-heading"><div><h2>Host controls</h2><p>' + engine.gauntletNames[index] + '</p></div></div>' + controls + '</section>';
+  }
+
+  function renderDevGauntlet() {
+    const view = engine.audience(devGauntlet);
+    devPreview = view;
+    const preview = modal.querySelector('.dev-preview');
+    preview.innerHTML = gauntletScreen(view.gauntlet, view.teams) + gauntletControls(devGauntlet, view, true);
+    hydratePhotos(preview);
+    tickGauntletClock(preview, Date.now());
+    broadcast();
+  }
+
+  function gauntletAction(action, input, now = Date.now(), preview = false) {
+    if (action === 'setup') {
+      if (state.clue || state.presented || (state.stage === 3 && state.gauntletPlay && !['ready', 'complete'].includes(state.gauntletPlay.phase))) return;
+      if (preview) {
+        devGauntlet = null;
+        devPreview = null;
+        broadcast();
+      }
+      setup('challenges', 0);
+      return;
+    }
+    if (preview) {
+      if (!devGauntlet) return;
+      if (action === 'replay') devGauntlet.gauntletPlay = engine.newGauntlet(devGauntlet.gauntletPlay.index);
+      else if (!engine.playGauntlet(devGauntlet, action, input, now)) return;
+      renderDevGauntlet();
+      return;
+    }
+    if (action === 'finish') {
+      const finalists = engine.cutoffTeams(state);
+      if (finalists.length === 1) change(game => engine.requestAdvance(game, finalists[0]));
+    } else if (action === 'expire') {
+      if (!engine.playGauntlet(state, action, input, now)) return;
+      persist();
+      render();
+      if (state.gauntletPlay.phase !== 'answering') playCue('pens');
+    } else {
+      change(game => engine.playGauntlet(game, action, input, now));
+    }
+  }
+
+  onGauntletTimeUp = now => {
+    if (state.gauntletPlay?.deadline <= now) gauntletAction('expire', undefined, now);
+    if (devGauntlet) {
+      tickGauntletClock(modal, now);
+      if (devGauntlet.gauntletPlay.deadline <= now) gauntletAction('expire', undefined, now, true);
+    }
+  };
+
+  function submitGauntlet(event, preview = false) {
+    const id = event.target.id;
+    if (!['gauntlet-score', 'gauntlet-code', 'gauntlet-match'].includes(id)) return false;
+    event.preventDefault();
+    const values = new FormData(event.target);
+    const [action, input] = id === 'gauntlet-score' ? ['score', [0, 1].map(i => Number(values.get('score-' + i)))] :
+      id === 'gauntlet-match' ? ['match', [0, 1].map(i => values.has('match-' + i))] :
+      ['code', { team: Number(values.get('team')), code: String(values.get('code') ?? '').trim() }];
+    gauntletAction(action, input, Date.now(), preview);
+    return true;
+  }
+
+  function hostControls(view) {
     if (state.elimination) {
       const revealed = state.elimination.revealed;
       return '<section class="card control-card"><div class="card-heading"><div><h2>' +
@@ -846,6 +1038,7 @@
           button('Reveal who advances', 'cut-reveal', { variant: 'primary wide' })) + '</section>';
     }
     if (state.estimate) return estimateControls();
+    if (view.gauntlet) return gauntletControls(state, view);
     if (state.reaping) return reapingControls();
     if (state.clue?.bonus && state.clue.wager === undefined) {
       return '<section class="card control-card"><div class="card-heading"><div><h2>Bonus wager</h2><p>Choose the team playing the bonus.</p></div></div>' +
@@ -879,16 +1072,16 @@
       '</span><h1>' + title + '</h1><p>' +
       (view.welcome ? 'Draw your teams before the opening estimate.' : view.reaping ? 'Reveal the teams before the Fermi game.' : view.elimination ? 'Reveal which teams advance.' : view.estimate ? 'Teams submit guesses before the benchmark is revealed.' :
       ['Scores carry into round two.', engine.hasElimination(state) ? 'The lowest-scoring team is eliminated after this round.' : 'Every team advances to Family Krillion.',
-        'Each team answers. Rarer valid answers earn more points.', 'Play the final questions to decide the champion.', 'See who took the night.'][stage]) +
+        'Each team answers. Rarer valid answers earn more points.', 'Five head-to-head games. Each win earns one point.', 'See who took the night.'][stage]) +
       '</p></div><div class="hero-art" aria-hidden="true"><span></span><i></i><b></b></div></header>' +
       '<div class="host-grid"><section class="card play-card">' + currentPanel(view) + '</section>' +
-      '<div class="host-side">' + hostControls() + ((!view.welcome && (!view.reaping || view.reaping.drawn.length === view.reaping.total && view.reaping.total > 0)) ? rankings() : '') + '</div></div>' +
+      '<div class="host-side">' + hostControls(view) + ((!view.welcome && (!view.reaping || view.reaping.drawn.length === view.reaping.total && view.reaping.total > 0)) ? rankings() : '') + '</div></div>' +
       '<footer class="host-footer"><div class="footer-status" role="status">' +
       safe(message || (storageAvailable ? 'Game saved in this browser' : 'Browser storage unavailable. Keep this window open.')) +
       '</div><div class="footer-actions">' +
       (stage < 2 && !view.welcome && !view.reaping && !view.estimate && !view.elimination ? button('Phone a Friend', 'phone-modal', { variant: 'quiet' }) : '') +
       button(logos.undo + ' Undo', 'undo', { variant: 'quiet', disabled: !history.length }) +
-      (stage === 4 ? button('New game', 'reset-modal', { variant: 'primary' }) :
+      (stage === 4 ? button('New game', 'reset-modal', { variant: 'primary' }) : stage === 3 && state.gauntletPlay ? '' :
         button(actionLabels[stage], 'advance-modal', { variant: 'footer-next', disabled: Boolean(state.clue || state.estimate || state.welcome || state.elimination) || (stage === 2 && (state.current !== state.content.family.length - 1 || !state.familyEntries)) })) +
       '</div></footer></main>' + (state.phone ? '<div class="phone-overlay">' + phoneCard(engine.audience(state).phone, true) + '</div>' : '');
     if (state.phone) app.querySelectorAll('.topbar, .host-layout').forEach(item => { item.inert = true; });
@@ -898,13 +1091,13 @@
 
   const draftPhotos = new Map();
 
-  function setup() {
+  function setup(tab = 'teams', index = 0) {
     draftPhotos.clear();
     draft = engine.clone(state.content);
     draftNames = state.teams.map(team => team.name);
     draftPenalty = state.penalty;
-    editTab = 'teams';
-    editorIndex = 0;
+    editTab = tab;
+    editorIndex = index;
     drawSetup();
   }
 
@@ -916,14 +1109,16 @@
     draft.rounds[Number(editTab)][editorIndex].clues[row];
   const pairs = content => [...content.rounds.flatMap(round => round.flatMap(category => category.clues)), ...content.gauntlet];
 
-  const photoIds = content => new Set(pairs(content).flatMap(pair => pair.slice(2, 4)).filter(Boolean));
+  const photoIds = content => new Set([...pairs(content).flatMap(pair => pair.slice(2, 4)),
+    ...content.gauntletChallenges.memory.map(item => item.photo)].filter(Boolean));
 
   function photoField(id, row, kind) {
+    const label = kind === 'memory' ? 'group' : kind;
     return '<div class="editor-photo">' + photoMarkup(id, draftPhotos.get(id)) +
-      '<label class="field"><span>' + (id ? 'Replace ' : 'Upload ') + kind +
+      '<label class="field"><span>' + (id ? 'Replace ' : 'Upload ') + label +
       ' photo</span><input type="file" data-photo-row="' + row + '" data-photo-kind="' + kind +
       '" accept="image/jpeg,image/png,image/webp"></label>' +
-      (id ? button('Remove ' + kind + ' photo', 'remove-' + kind + '-photo', { id: row, variant: 'quiet' }) : '') + '</div>';
+      (id ? button('Remove ' + label + ' photo', 'remove-' + kind + '-photo', { id: row, variant: 'quiet' }) : '') + '</div>';
   }
 
   const pairFields = ([question, answer, cluePhoto, answerPhoto], row, label) =>
@@ -955,14 +1150,45 @@
     }
   }
 
+  function gauntletEditor() {
+    const { memory, charades, code, sameBrain, lastWord } = draft.gauntletChallenges;
+    const item = (name, contents) => '<section class="editor-pair"><h3>' + name + '</h3>' + contents + '</section>';
+    switch (editorIndex) {
+      case 0:
+        return '<p>Upload three group photos and add three details to remember for each one.</p>' + memory.map(({ photo, questions }, index) =>
+          item('Photo ' + (index + 1), photoField(photo, index, 'memory') + questions.map(([prompt, answer], row) =>
+            field('Question ' + (row + 1), 'memory-question-' + index + '-' + row, prompt, 160) +
+            field('Answer ' + (row + 1), 'memory-answer-' + index + '-' + row, answer, 160)).join(''))).join('');
+      case 1:
+        return '<p>Use a different pack for each finalist. Enter one prompt per line.</p>' + charades.map(({ mode, decks }, index) =>
+          item('Heat ' + (index + 1), '<label class="field"><span>Clue type</span><select data-field="charades-mode-' + index + '">' +
+            '<option value="say"' + (mode === 'say' ? ' selected' : '') + '>Say It · describe</option><option value="show"' +
+            (mode === 'show' ? ' selected' : '') + '>Show It · act</option></select></label>' + decks.map((deck, team) =>
+            field('Finalist ' + (team + 1), 'charades-deck-' + index + '-' + team, deck.join('\n'), 6060, true)).join(''))).join('');
+      case 2:
+        return code.map(([prompt, digit, explanation], index) => item('Digit ' + (index + 1),
+          field('Riddle', 'code-question-' + index, prompt, 200, true) + field('Answer digit', 'code-digit-' + index, digit, 1) +
+          field('Reveal explanation', 'code-explanation-' + index, explanation, 160))).join('');
+      case 3:
+        return sameBrain.map((prompt, index) => field(index === 3 ? 'Spare prompt for a draw' : 'Prompt ' + (index + 1),
+          'match-prompt-' + index, prompt, 160)).join('');
+      case 4:
+        return lastWord.map((prompt, index) => field('Category ' + (index + 1), 'last-prompt-' + index, prompt, 160)).join('');
+    }
+  }
+
   function drawSetup() {
-    const tabs = [['teams', 'Teams & rules'], ['0', 'Jeopardy I'], ['1', 'Jeopardy II'], ['family', 'Family Krillion'], ['gauntlet', 'Gauntlet']];
+    const tabs = [['teams', 'Teams & rules'], ['0', 'Jeopardy I'], ['1', 'Jeopardy II'], ['family', 'Family Krillion'], ['challenges', 'Gauntlet'], ['gauntlet', 'Spare trivia']];
     let picker = '';
     let form;
     if (editTab === 'teams') {
       form = '<div class="editor-teams">' + draftNames.map((name, index) => field('Team ' + (index + 1), 'name-' + index, name, 32)).join('') + '</div>' +
         '<label class="check"><input type="checkbox" data-field="penalty"' + (draftPenalty ? ' checked' : '') +
         '> Deduct the clue value for incorrect Jeopardy answers</label>';
+    } else if (editTab === 'challenges') {
+      picker = '<label class="field pick"><span>Game</span><select data-field="editor-index">' + engine.gauntletNames.map((name, index) =>
+        '<option value="' + index + '"' + (index === editorIndex ? ' selected' : '') + '>' + name + '</option>').join('') + '</select></label>';
+      form = gauntletEditor();
     } else {
       const list = editTab === 'family' ? draft.family : editTab === 'gauntlet' ? draft.gauntlet : draft.rounds[Number(editTab)];
       picker = '<label class="field pick"><span>' + (/^[01]$/.test(editTab) ? 'Category' : 'Question') + '</span><select data-field="editor-index">' +
@@ -1006,7 +1232,16 @@
     if (key === 'penalty') draftPenalty = target.checked;
     else if (key.startsWith('name-')) draftNames[row] = target.value;
     else if (key === 'editor-index' || key === 'import-file') return;
-    else if (editTab === 'family') {
+    else if (editTab === 'challenges') {
+      const config = draft.gauntletChallenges;
+      const [kind, field, item] = key.split('-');
+      if (kind === 'memory') config.memory[Number(item)].questions[row][field === 'question' ? 0 : 1] = target.value;
+      else if (kind === 'charades' && field === 'mode') config.charades[row].mode = target.value;
+      else if (kind === 'charades') config.charades[Number(item)].decks[row] = target.value.split(/\r?\n/u).filter(line => line.trim());
+      else if (kind === 'code') config.code[row][['question', 'digit', 'explanation'].indexOf(field)] = target.value;
+      else if (kind === 'match') config.sameBrain[row] = target.value;
+      else if (kind === 'last') config.lastWord[row] = target.value;
+    } else if (editTab === 'family') {
       const item = draft.family[editorIndex];
       if (key === 'prompt') item.prompt = target.value;
       else item.answers[row][key.startsWith('answer-') ? 0 : 1] = key.startsWith('answer-') ? target.value : Number(target.value);
@@ -1102,6 +1337,10 @@
     const target = event.target.closest('[data-action]');
     if (!target || target.disabled) return;
     unlockSound();
+    if (target.dataset.action.startsWith('gauntlet-')) {
+      gauntletAction(target.dataset.action.slice(9));
+      return;
+    }
     const id = Number(target.dataset.id);
     switch (target.dataset.action) {
       case 'toggle-sound':
@@ -1130,7 +1369,7 @@
       case 'dev-mode': devModal(); break;
       case 'open-tv': openTv(); render(); break;
       case 'setup':
-        if (state.clue || state.presented) {
+        if (state.clue || state.presented || (state.stage === 3 && state.gauntletPlay && !['ready', 'complete'].includes(state.gauntletPlay.phase))) {
           showModal('Setup & questions', '<div class="modal-body"><p>Finish the current clue or question before changing the setup.</p>' +
             '<div class="modal-footer">' + button('Restart game', 'reset-modal', { variant: 'quiet' }) + button('Back to game', 'dismiss', { variant: 'primary' }) + '</div></div>');
         } else setup();
@@ -1170,12 +1409,14 @@
     if (event.target.hasAttribute('data-photo-row')) {
       const file = event.target.files[0];
       if (!file) return;
-      const pair = editablePair(Number(event.target.dataset.photoRow));
+      const row = Number(event.target.dataset.photoRow);
+      const memory = event.target.dataset.photoKind === 'memory';
+      const pair = memory ? draft.gauntletChallenges.memory[row] : editablePair(row);
       const activeDraft = draft;
-      const slot = event.target.dataset.photoKind === 'answer' ? 3 : 2;
+      const slot = memory ? 'photo' : event.target.dataset.photoKind === 'answer' ? 3 : 2;
       try {
         const source = await encodePhoto(file);
-        if (!modal.open || activeDraft !== draft || !pairs(draft).includes(pair)) return;
+        if (!modal.open || activeDraft !== draft || (!memory && !pairs(draft).includes(pair))) return;
         const id = crypto.randomUUID();
         draftPhotos.set(id, source);
         pair[slot] = id;
@@ -1216,6 +1457,7 @@
   });
 
   modal.addEventListener('submit', event => {
+    if (submitGauntlet(event, true)) return;
     event.preventDefault();
     unlockSound();
     const values = new FormData(event.target);
@@ -1255,6 +1497,10 @@
   modal.addEventListener('click', async event => {
     const target = event.target.closest('[data-action]');
     if (!target || target.disabled) return;
+    if (target.dataset.action.startsWith('gauntlet-')) {
+      gauntletAction(target.dataset.action.slice(9), undefined, Date.now(), true);
+      return;
+    }
     switch (target.dataset.action) {
       case 'dismiss': modal.close(); break;
       case 'dev-open-tv': openTv(); break;
@@ -1304,6 +1550,10 @@
       case 'remove-clue-photo':
       case 'remove-answer-photo':
         editablePair(Number(target.dataset.id))[target.dataset.action === 'remove-answer-photo' ? 3 : 2] = null;
+        drawSetup();
+        break;
+      case 'remove-memory-photo':
+        draft.gauntletChallenges.memory[Number(target.dataset.id)].photo = null;
         drawSetup();
         break;
       case 'import': modal.querySelector('[data-field="import-file"]').click(); break;

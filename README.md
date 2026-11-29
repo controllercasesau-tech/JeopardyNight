@@ -63,3 +63,37 @@ Open Dev mode in the host toolbar. Select any question to preview it on
 the host and TV displays. You can reveal its answer and any answer photo.
 Close Dev mode to resume the live game. Previews do not alter scores or
 mark clues as played. Family Krillion previews show prompts only.
+
+## Five-game Gauntlet
+
+The two Family Krillion finalists start the Gauntlet on zero. Open **Setup &
+questions → Gauntlet** to prepare the challenges. A saved question JSON from
+the earlier release loads into this version. The older trivia questions are
+available under **Spare trivia**.
+
+1. **Flash Memory.** Upload three photos and enter three questions and answers
+   per photo. Show each photo for 12 seconds. The photo hides and the players
+   have 30 seconds to write their answers. Enter each team's number correct,
+   then reveal the answers and photo. The highest total wins the point.
+2. **Say It, Show It.** Both teams play all three heats with a separate pack
+   per team. Each turn lasts 30 seconds. The clue-giver faces the TV and the
+   guesser faces away. Use **Correct** or **Pass** to advance. Swap player
+   roles after each heat. The team with the most correct guesses wins.
+3. **Crack the Code.** Present all three riddles together. Select the team
+   that buzzed in and enter its three-digit code. Teams have one attempt each.
+4. **Same Brain.** All four players write a private answer, then reveal
+   together. Tick each team that matched. The fourth prompt is the decider
+   if the first three end level.
+5. **Last Word.** Both teams stand and alternate speakers. Click **Accept &
+   pass** to switch teams and restart the five-second clock. Award the heat
+   to the other team on an invalid answer, a repeat or a timeout. First to
+   win two categories takes the point.
+
+Each game win earns one point. Drawn games award zero. Play all five, then
+open the final leaderboard or run the Fermi tiebreaker if the finalists
+finish level. If a solo team reaches the final, give them a stand-in for the
+two partner challenges.
+
+**Dev mode** can rehearse each challenge with a separate scoreboard. **Export
+JSON** includes the challenge content and Flash Memory photos. The starter
+decks, riddles and categories are editable. Flash Memory uses your own photos.
