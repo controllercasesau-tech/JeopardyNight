@@ -126,11 +126,17 @@
     }).join('') + '</div>';
   }
 
+  const photoKey = id => 'games-night.photo.' + id;
+  const validPhoto = data => typeof data === 'string' && data.length <= 55000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/u.test(data);
+  function photoMarkup(id, source = read(photoKey(id), null)) {
+    return id && validPhoto(source) ? '<img class="clue-photo" src="' + safe(source) + '" alt="Trivia photo">' : '';
+  }
+
   function questionCard(question, stage) {
     return '<section class="question-card">' + (question.label ?
       '<p class="question-tag">' + safe(question.bonus ? 'Bonus · ' + question.label : question.label) + '<span>' + number(question.value) + ' pts' + (question.bonus ? ' wagered' : '') + '</span></p>' :
       '<p class="question-tag">' + engine.titles[stage] + '</p>') +
-      '<h2>' + safe(question.text) + '</h2>' +
+      '<h2>' + safe(question.text) + '</h2>' + photoMarkup(question.photo) +
       (question.answer ? '<div class="revealed-answer"><span>Answer</span><strong>' + safe(question.answer) + '</strong></div>' : '') +
       '</section>';
   }
@@ -722,7 +728,10 @@
     tickClocks();
   }
 
+  const draftPhotos = new Map();
+
   function setup() {
+    draftPhotos.clear();
     draft = engine.clone(state.content);
     draftNames = state.teams.map(team => team.name);
     draftPenalty = state.penalty;
@@ -735,9 +744,47 @@
     '<label class="field"><span>' + safe(label) + '</span>' + (multiline ?
       '<textarea rows="2" data-field="' + name + '" maxlength="' + limit + '">' + safe(value) + '</textarea>' :
       '<input data-field="' + name + '" type="text" value="' + safe(value) + '" maxlength="' + limit + '">') + '</label>';
-  const pairFields = ([question, answer], row, label) =>
+  const editablePair = row => editTab === 'gauntlet' ? draft.gauntlet[editorIndex] :
+    draft.rounds[Number(editTab)][editorIndex].clues[row];
+  const pairs = content => [...content.rounds.flatMap(round => round.flatMap(category => category.clues)), ...content.gauntlet];
+
+  const photoIds = content => new Set(pairs(content).flatMap(pair => pair.slice(2, 4)).filter(Boolean));
+
+  function photoField(id, row, kind) {
+    return '<div class="editor-photo">' + photoMarkup(id, draftPhotos.get(id)) +
+      '<label class="field"><span>' + (id ? 'Replace ' : 'Upload ') + kind +
+      ' photo</span><input type="file" data-photo-row="' + row + '" data-photo-kind="' + kind +
+      '" accept="image/jpeg,image/png,image/webp"></label>' +
+      (id ? button('Remove ' + kind + ' photo', 'remove-' + kind + '-photo', { id: row, variant: 'quiet' }) : '') + '</div>';
+  }
+
+  const pairFields = ([question, answer, cluePhoto, answerPhoto], row, label) =>
     '<div class="editor-pair">' + field(label, 'question-' + row, question, 280, true) +
-      field('Answer', 'answer-' + row, answer, 160) + '</div>';
+      field('Answer', 'answer-' + row, answer, 160) +
+      '<div class="editor-photos">' + photoField(cluePhoto, row, 'clue') +
+      photoField(answerPhoto, row, 'answer') + '</div></div>';
+
+  async function encodePhoto(file) {
+    const bitmap = await createImageBitmap(file);
+    try {
+      const canvas = document.createElement('canvas');
+      let scale = Math.min(1, 1250 / Math.max(bitmap.width, bitmap.height));
+      for (let attempt = 0; attempt < 12; attempt++) {
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        const context = canvas.getContext('2d');
+        context.fillStyle = '#fff';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const source = canvas.toDataURL('image/jpeg', .78);
+        if (validPhoto(source)) return source;
+        scale *= .8;
+      }
+      throw new Error('Photo could not be compressed.');
+    } finally {
+      bitmap.close();
+    }
+  }
 
   function drawSetup() {
     const tabs = [['teams', 'Teams & rules'], ['0', 'Jeopardy I'], ['1', 'Jeopardy II'], ['family', 'Family Krillion'], ['gauntlet', 'Gauntlet']];
@@ -958,6 +1005,24 @@
   });
 
   modal.addEventListener('change', async event => {
+    if (event.target.hasAttribute('data-photo-row')) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const pair = editablePair(Number(event.target.dataset.photoRow));
+      const activeDraft = draft;
+      const slot = event.target.dataset.photoKind === 'answer' ? 3 : 2;
+      try {
+        const source = await encodePhoto(file);
+        if (!modal.open || activeDraft !== draft || !pairs(draft).includes(pair)) return;
+        const id = crypto.randomUUID();
+        draftPhotos.set(id, source);
+        pair[slot] = id;
+        drawSetup();
+      } catch {
+        error('Could not load that photo. Try a JPG, PNG or WebP file.');
+      }
+      return;
+    }
     if (event.target.hasAttribute('data-family-sheet')) {
       await loadFamilySheet(event.target, draft.family[editorIndex]);
       return;
@@ -975,6 +1040,11 @@
     try {
       const data = JSON.parse(await event.target.files[0].text());
       draft = engine.normalizeContent(data);
+      draftPhotos.clear();
+      for (const id of photoIds(draft)) {
+        const source = data.photos?.[id];
+        if (id && validPhoto(source)) draftPhotos.set(id, source);
+      }
       editorIndex = 0;
       drawSetup();
     } catch (failure) {
@@ -1067,10 +1137,21 @@
         draft.family[editorIndex].answers.splice(Number(target.dataset.id), 1);
         drawSetup();
         break;
+      case 'remove-clue-photo':
+      case 'remove-answer-photo':
+        editablePair(Number(target.dataset.id))[target.dataset.action === 'remove-answer-photo' ? 3 : 2] = null;
+        drawSetup();
+        break;
       case 'import': modal.querySelector('[data-field="import-file"]').click(); break;
       case 'template':
       case 'export': {
         const data = target.dataset.action === 'template' ? engine.normalizeContent(window.sampleGames) : engine.normalizeContent(draft);
+        const photos = {};
+        for (const id of photoIds(data)) {
+          const source = draftPhotos.get(id) ?? read(photoKey(id), null);
+          if (id && validPhoto(source)) photos[id] = source;
+        }
+        if (Object.keys(photos).length) data.photos = photos;
         const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
         const link = document.createElement('a');
         link.href = url;
@@ -1083,6 +1164,11 @@
         try {
           const content = engine.normalizeContent(draft);
           const names = validTeamNames(draftNames);
+          for (const id of photoIds(content)) {
+            if (draftPhotos.has(id) && !write(photoKey(id), draftPhotos.get(id))) {
+              throw new Error('Browser storage is full. Free up space or use fewer photos before saving.');
+            }
+          }
           modal.close();
           change(game => {
             game.content = content;

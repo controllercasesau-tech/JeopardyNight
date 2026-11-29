@@ -367,8 +367,8 @@
       if (clue?.bonus && clue.wager === undefined) {
         view.bonusPending = true;
       } else if (clue) {
-        const [question, answer] = game.content.rounds[stage][clue.column].clues[clue.row];
-        view.question = { label: game.content.rounds[stage][clue.column].name, value: clue.wager ?? clue.value, bonus: clue.bonus, text: question, answer: showAnswer ? answer : '' };
+        const [question, answer, cluePhoto, answerPhoto] = game.content.rounds[stage][clue.column].clues[clue.row];
+        view.question = { label: game.content.rounds[stage][clue.column].name, value: clue.wager ?? clue.value, bonus: clue.bonus, text: question, photo: showAnswer ? (answerPhoto ?? cluePhoto) : cluePhoto, answer: showAnswer ? answer : '' };
       }
     } else if (stage === 2) {
       const { prompt } = game.content.family[current];
@@ -379,8 +379,8 @@
       view.position = current + 1;
       view.total = game.content.gauntlet.length;
       if (presented) {
-        const [question, answer] = game.content.gauntlet[current];
-        view.question = { text: question, answer: showAnswer ? answer : '' };
+        const [question, answer, cluePhoto, answerPhoto] = game.content.gauntlet[current];
+        view.question = { text: question, photo: showAnswer ? (answerPhoto ?? cluePhoto) : cluePhoto, answer: showAnswer ? answer : '' };
       }
     } else {
       const result = game.results.at(-1);
@@ -404,10 +404,16 @@
       if (!Array.isArray(input) || input.length < min || input.length > max) throw new Error(label + ' has an invalid number of entries.');
       return input;
     };
-    const pair = (item, label) => [
-      requiredText(item?.[0], label + ' question'),
-      requiredText(item?.[1], label + ' answer', 160)
-    ];
+    const photoId = value => typeof value === 'string' && /^[a-f0-9-]{36}$/u.test(value) ? value : null;
+    const pair = (item, label) => {
+      const question = requiredText(item?.[0], label + ' question');
+      const answer = requiredText(item?.[1], label + ' answer', 160);
+      const cluePhoto = photoId(item?.[2]);
+      const answerPhoto = photoId(item?.[3]);
+      if (answerPhoto) return [question, answer, cluePhoto, answerPhoto];
+      if (cluePhoto) return [question, answer, cluePhoto];
+      return [question, answer];
+    };
     return {
       rounds: requiredList(data?.rounds, 2, 2, 'Jeopardy').map((round, index) =>
         requiredList(round, 5, 5, 'Round ' + (index + 1)).map(category => ({

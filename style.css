@@ -432,3 +432,9 @@ dialog::backdrop { background: #17142b9c; }
 @keyframes cut-in { from { opacity: .35; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes suspense-pulse { from { opacity: .6; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .elimination-screen.is-revealed li, .elimination-suspense { animation: none; } }
+.clue-photo { display: block; width: auto; max-width: 100%; max-height: min(53dvh, 640px); object-fit: contain; border-radius: 12px; margin: .65rem auto; }
+.editor-pair .clue-photo { max-height: 170px; margin-inline: 0; }
+.editor-photos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
+.editor-photo { display: grid; gap: .4rem; align-content: start; min-width: 0; }
+.editor-photo input { width: 100%; }
+@media (max-width: 540px) { .editor-photos { grid-template-columns: 1fr; } }

@@ -40,3 +40,10 @@ everyone is ready, then continue to the next round.
 The host browser plays a drumroll for each team draw, a buzzer at Pens down,
 and a short champion sting. It uses the laptop's selected audio output.
 Use Mute sound in the host toolbar to toggle all cues.
+
+Photo clues: For a Jeopardy or Gauntlet question, use Upload clue photo
+for the guessing image and Upload answer photo for the reveal image. When
+the answer appears, the reveal image replaces the guessing image if both
+are supplied. With a single clue image, it stays on screen after the reveal.
+Save setup to store both images in the host browser. Export JSON backs
+up the images and questions together.
