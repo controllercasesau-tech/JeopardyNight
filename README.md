@@ -28,10 +28,23 @@ eliminate a team at a cutoff when more than three teams remain after
 Jeopardy or more than two after Family Krillion. The finale reveals the
 standings on TV.
 
+## Family Krillion answer lookup
+
+Each selected topic keeps its built-in answer bank when you edit its
+question wording. The host shows the number of distinct answers and how
+many entries can be typed, including aliases. For a completely different
+topic, open Setup & questions → Family Krillion and clear Use built-in
+answer bank. Upload a scored answer sheet or enter valid unlisted answers
+for 60 points.
+
 ## Board control, eliminations and sound
 
 The Fermi winner picks the first Jeopardy clue. Each correct answer gives
 its team the next pick. The current picker is shown on the host and TV boards.
+
+The host can judge an answer and reveal it on TV in either order. Mark
+**Correct** or **Incorrect** to score. Use **Reveal answer on TV** when
+you want to show the answer and any answer photo.
 
 When a team must be eliminated after Jeopardy or Family Krillion, confirm
 the cutoff to show the standings on TV. Click Reveal who advances when

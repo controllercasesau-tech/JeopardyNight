@@ -181,25 +181,23 @@
   }
 
   function selectTeam(game, id) {
-    if (game.gauntletPlay || game.clue?.bonus || !game.active.includes(id) || game.tried.includes(id) || game.judged || game.showAnswer || game.stage === 2) return false;
+    if (game.gauntletPlay || game.clue?.bonus || !game.active.includes(id) || game.tried.includes(id) || game.judged || game.stage === 2) return false;
     if (game.stage < 2 ? !game.clue : !game.presented) return false;
     game.selected = game.selected === id ? null : id;
     return true;
   }
 
   function judge(game, correct) {
-    if ((game.clue?.bonus && game.clue.wager === undefined) || game.selected === null || game.judged || game.showAnswer) return false;
+    if ((game.clue?.bonus && game.clue.wager === undefined) || game.selected === null || game.judged) return false;
     const id = game.selected;
     const points = game.clue?.wager ?? game.clue?.value ?? 1;
     if (correct) {
       game.scores[id] += points;
       if (game.stage < 2) game.boardControl = id;
       game.judged = true;
-      game.showAnswer = true;
     } else if (game.clue?.bonus) {
       game.scores[id] -= points;
       game.judged = true;
-      game.showAnswer = true;
     } else {
       if (game.stage < 2 && game.penalty) game.scores[id] -= points;
       game.tried.push(id);
@@ -585,6 +583,7 @@
             throw new Error('Invalid Family Krillion archive reference.');
           }
           question.archive = { date, dive, number };
+          if (item.useBuiltInBank === false) question.useBuiltInBank = false;
         }
         return question;
       }),

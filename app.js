@@ -494,11 +494,13 @@
   upgradeState(state);
   const uploadedSheets = new Map();
   const builtInSheets = new Map();
-  const sheetKey = question => JSON.stringify([
-    question.archive?.date, question.archive?.dive, question.archive?.number, question.prompt.trim()
-  ]);
+  const sheetKey = ({ archive, prompt }) => JSON.stringify(
+    archive ? [archive.date, archive.dive, archive.number] : [prompt.trim()]
+  );
 
-  function builtInSheet(key) {
+  function builtInSheet(question) {
+    if (question.useBuiltInBank === false) return undefined;
+    const key = sheetKey(question);
     const entry = window.familyKrillionBanks?.[key];
     if (!entry) return undefined;
     if (!builtInSheets.has(key)) builtInSheets.set(key, { count: entry.count, lookup: engine.parseAnswerSheet(entry.text) });
@@ -771,17 +773,18 @@
     return '<div class="team-buttons">' + state.active.map(id => button(safe(state.teams[id].name), 'team', {
       id,
       variant: 'team-choice' + (state.selected === id ? ' chosen' : ''),
-      disabled: state.tried.includes(id) || state.judged || state.showAnswer
+      disabled: state.tried.includes(id) || state.judged
     })).join('') + '</div>';
   }
 
   function judgeBox(answer) {
-    return '<section class="card control-card"><div class="card-heading"><div><h2>Host controls</h2><p>Select the team that buzzed in.</p></div></div>' +
+    return '<section class="card control-card"><div class="card-heading"><div><h2>Host controls</h2><p>' +
+      (state.judged ? 'Score recorded.' : 'Select the team that buzzed in.') + '</p></div></div>' +
       '<div class="answer-preview"><span class="eyebrow">Host answer</span><strong>' + safe(answer) + '</strong></div>' +
       (state.clue?.bonus ? '<p>' + safe(state.teams[state.selected].name) + ' wagered ' + number(state.clue.wager) + ' points.</p>' : teamButtons()) + '<div class="judging">' +
-      button('Correct', 'correct', { variant: 'correct', disabled: state.selected === null || state.judged || state.showAnswer }) +
-      button('Incorrect', 'incorrect', { variant: 'incorrect', disabled: state.selected === null || state.judged || state.showAnswer }) +
-      '</div>' + button('Reveal answer on TV', 'reveal-answer', { variant: 'quiet wide', disabled: state.showAnswer }) +
+      button('Correct', 'correct', { variant: 'correct', disabled: state.selected === null || state.judged }) +
+      button('Incorrect', 'incorrect', { variant: 'incorrect', disabled: state.selected === null || state.judged }) +
+      '</div>' + button(state.showAnswer ? 'Answer shown on TV' : 'Reveal answer on TV', 'reveal-answer', { variant: 'quiet wide', disabled: state.showAnswer }) +
       (state.stage < 2 ? button('Return to board', 'close-clue', { variant: 'primary wide' }) : nextButton()) +
       '</section>';
   }
@@ -796,9 +799,8 @@
     const archive = question.archive;
     const link = archive ? '<a href="https://github.com/Microhx/krillion-answers/tree/main/data/daily/' + safe(archive.date) +
       '" target="_blank" rel="noopener noreferrer">Open Dive #' + archive.dive + ', question ' + archive.number + '</a>' : '';
-    const key = sheetKey(question);
-    const uploaded = uploadedSheets.get(key);
-    const builtIn = uploaded ? undefined : builtInSheet(key);
+    const uploaded = uploadedSheets.get(sheetKey(question));
+    const builtIn = uploaded ? undefined : builtInSheet(question);
     const status = uploaded ? number(uploaded.size) + ' lookup terms from your answer sheet.' :
       builtIn ? number(builtIn.count) + ' distinct answers · ' + number(builtIn.lookup.size) + ' entries including aliases.' :
         'Enter points yourself or load a scored answer sheet.';
@@ -830,11 +832,10 @@
     const question = state.content.family[state.current];
     const key = engine.answerKey(input.value);
     const points = input.form.elements['points-' + input.name.slice('answer-'.length)];
-    const source = sheetKey(question);
-    const uploaded = uploadedSheets.get(source);
+    const uploaded = uploadedSheets.get(sheetKey(question));
     const match = uploaded?.get(key) ??
       question.answers?.find(([answer]) => engine.answerKey(answer) === key)?.[1] ??
-      (uploaded ? undefined : builtInSheet(source)?.lookup.get(key));
+      (uploaded ? undefined : builtInSheet(question)?.lookup.get(key));
     points.value = match ?? '';
   }
 
@@ -1179,6 +1180,8 @@
           button('Remove question', 'remove-gauntlet', { disabled: list.length <= 5 }) + '</div>';
       } else if (editTab === 'family') {
         form = field('Question', 'prompt', item.prompt, 280, true) +
+          (item.archive ? '<label class="check"><input type="checkbox" data-field="builtin-bank"' +
+            (item.useBuiltInBank !== false ? ' checked' : '') + '> Use built-in answer bank</label>' : '') +
           familySource(item) +
           button('Load my ten selected topics', 'family-preset', { variant: 'quiet' }) +
           '<div class="survey-editor">' +
@@ -1219,6 +1222,11 @@
     } else if (editTab === 'family') {
       const item = draft.family[editorIndex];
       if (key === 'prompt') item.prompt = target.value;
+      else if (key === 'builtin-bank') {
+        item.useBuiltInBank = target.checked;
+        drawSetup();
+        modal.querySelector('[data-field="builtin-bank"]').focus();
+      }
       else item.answers[row][key.startsWith('answer-') ? 0 : 1] = key.startsWith('answer-') ? target.value : Number(target.value);
     } else if (editTab === 'gauntlet') {
       draft.gauntlet[editorIndex][key.startsWith('question-') ? 0 : 1] = target.value;
@@ -1358,7 +1366,10 @@
       case 'team': change(game => engine.selectTeam(game, id)); break;
       case 'correct': change(game => engine.judge(game, true)); break;
       case 'incorrect': change(game => engine.judge(game, false)); break;
-      case 'reveal-answer': change(game => { game.showAnswer = true; }); break;
+      case 'reveal-answer': change(game => {
+        if (game.showAnswer) return false;
+        game.showAnswer = true;
+      }); break;
       case 'present': change(engine.presentPrompt); break;
       case 'next': change(engine.nextPrompt); break;
       case 'load-family-sheet': app.querySelector('[data-family-sheet]').click(); break;
