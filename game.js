@@ -4,46 +4,18 @@
   const bonusFor = (content, round) => content.bonus?.[round] ?? [[2, 2], [3, 3]][round];
   const clone = value => JSON.parse(JSON.stringify(value));
   const value = (round, row) => (round + 1) * (row + 1) * 100;
-  const gauntletNames = ['Flash Memory', 'Say It, Show It', 'Riddle Duel', 'Same Brain', 'Last Word'];
+  const gauntletNames = ['Flash Memory', 'Same Brain', 'Last Word'];
   const photoId = value => typeof value === 'string' && /^[a-f0-9-]{36}$/u.test(value) ? value : null;
-  const starterRiddles = [
-    ['What job title contains three pairs of doubled letters in a row?', 'Bookkeeper', 'The pairs are OO, KK and EE.'],
-    ['Five people sit in a row. Zoe sits at one end. Luca sits immediately left of Mina. There’s exactly one seat between Aria and Zoe. Sam sits somewhere to Mina’s right. Who sits at the other end from Zoe?', 'Luca', 'Aria is in the middle. The only order that leaves room for Sam is Luca, Mina, Aria, Sam, Zoe.'],
-    ['Three jars hold red lollies only, blue lollies only, and a mix. They’re labelled RED, BLUE and MIXED. Every label is wrong. Which jar do you draw one lolly from to identify all three, and why?', 'The jar labelled MIXED', 'It must contain just one colour. The lolly identifies that jar, and the other two labels are forced because both are wrong.']
-  ];
-  const oldStarterCode = [
-    ['How many different letters are in the word BANANA?', '3', 'B, A and N.'],
-    ['Turn this digit upside down and it becomes bigger by three.', '6', 'Turn 6 upside down and you get 9.'],
-    ['Double me or square me and you get the same number. I’m greater than zero.', '2', 'Both 2 + 2 and 2 × 2 equal 4.']
-  ];
 
   function upgradeGauntletChallenges(config) {
     if (!config) return defaultGauntlet();
-    if (config.riddles) return config;
-    const { code, ...challenges } = config;
-    const riddles = Array.isArray(code) ? code.map((riddle, index) =>
-      JSON.stringify(riddle) === JSON.stringify(oldStarterCode[index]) ? clone(starterRiddles[index]) : riddle) : clone(starterRiddles);
-    return { ...challenges, riddles };
+    const { memory, sameBrain, lastWord } = config;
+    return { memory, sameBrain, lastWord };
   }
 
   function defaultGauntlet() {
     return {
       memory: Array.from({ length: 3 }, () => ({ photo: null, questions: Array.from({ length: 3 }, () => ['', '']) })),
-      charades: [
-        { mode: 'say', decks: [
-          ['Airport security tray', 'Air fryer', 'Car wash', 'Bubble tea', 'Emergency exit', 'Rice cooker', 'Receipt', 'Doorbell', 'Wrong number', 'Roller coaster'],
-          ['Hotel key card', 'Microwave', 'Drive-through', 'Iced coffee', 'Boarding pass', 'Toaster', 'Shopping list', 'Alarm clock', 'Missed call', 'Water slide']
-        ] },
-        { mode: 'show', decks: [
-          ['Pushing a trolley with one dodgy wheel', 'Opening a bag of chips quietly', 'Stepping on Lego', 'Blowing on a hot pie', 'Trying on shoes', 'Losing an umbrella in the wind', 'Dropping your phone on your face', 'A dog chasing its tail', 'Missing the bus', 'A robot running out of battery'],
-          ['Dragging a suitcase with a broken wheel', 'Sneaking the last biscuit', 'Walking on hot sand', 'Eating ice cream too fast', 'Trying on tight jeans', 'Putting on a fitted sheet', 'Taking a selfie in the wind', 'A cat knocking over a glass', 'Chasing a runaway hat', 'A phone on one percent']
-        ] },
-        { mode: 'show', decks: [
-          ['Fighting a doona cover', 'Parallel parking', 'Carrying too many grocery bags', 'Trying to kill a mosquito', 'Looking for glasses on your head', 'Sneaking in late', 'Bowling a gutter ball', 'A chicken crossing the road', 'Stirring bubble tea', 'Opening a stuck jar'],
-          ['Folding a camping chair', 'Reversing a trailer', 'Balancing too many plates', 'Swatting a fly', 'Looking for a phone in your hand', 'Getting caught in the rain', 'Missing an easy putt', 'A penguin slipping on ice', 'Drinking through a tiny straw', 'Shaking a ketchup bottle']
-        ] }
-      ],
-      riddles: clone(starterRiddles),
       sameBrain: ['The first thing you’d nick from a fancy hotel room.', 'The one condiment you’d save if all the others had to go.', 'The first thing you’d pack for a day at the beach.', 'The snack you’d buy at a servo on a road trip.'],
       lastWord: ['Things with a handle that fit in a backpack.', 'Things that can melt.', 'Things you can open with one hand.']
     };
@@ -77,9 +49,7 @@
         Object.assign(round, { phase: 'viewing', deadline: now + 12000 });
       } else {
         round.phase = 'play';
-        if (index === 1) Object.assign(round, { card: 0, deadline: now + 30000 });
-        if (index === 2) round.tried = [];
-        if (index === 4) Object.assign(round, { turn: step % 2, rotation: 0, deadline: now + 5000 });
+        if (index === 2) Object.assign(round, { turn: step % 2, rotation: 0, deadline: now + 5000 });
       }
       return true;
     }
@@ -88,7 +58,7 @@
         round.phase = 'answering';
         round.deadline += 30000;
       } else {
-        round.phase = index === 0 ? 'scoring' : index === 1 ? 'review' : 'expired';
+        round.phase = index === 0 ? 'scoring' : 'expired';
         delete round.deadline;
       }
       return true;
@@ -103,35 +73,13 @@
       round.phase = 'review';
       return true;
     }
-    if (index === 1 && phase === 'play' && (action === 'correct' || action === 'pass')) {
-      if (now >= round.deadline) return false;
-      if (action === 'correct') round.points[turn] += 1;
-      round.card += 1;
-      if (round.card >= config.charades[step].decks[turn].length) {
-        delete round.deadline;
-        round.phase = 'review';
-      }
-      return true;
-    }
-    if (index === 2 && phase === 'play' && ['riddle-correct', 'riddle-incorrect', 'riddle-reveal'].includes(action)) {
-      if (action !== 'riddle-reveal') {
-        if (![0, 1].includes(input) || round.tried.includes(input)) return false;
-        if (action === 'riddle-correct') round.points[input] += 1;
-        else {
-          round.tried.push(input);
-          if (round.tried.length < 2) return true;
-        }
-      }
-      round.phase = 'review';
-      return true;
-    }
-    if (index === 3 && action === 'match' && phase === 'play') {
+    if (index === 1 && action === 'match' && phase === 'play') {
       if (!Array.isArray(input) || input.length !== 2 || input.some(match => typeof match !== 'boolean')) return false;
       round.points = round.points.map((score, team) => score + Number(input[team]));
       round.phase = 'review';
       return true;
     }
-    if (index === 4 && ['play', 'expired'].includes(phase)) {
+    if (index === 2 && ['play', 'expired'].includes(phase)) {
       if (action === 'pass-turn') {
         Object.assign(round, { turn: 1 - turn, rotation: round.rotation + 1, phase: 'play', deadline: now + 5000 });
         return true;
@@ -145,13 +93,8 @@
       }
     }
     if (action !== 'continue' || phase !== 'review') return false;
-    if (index === 1 && turn === 0) {
-      round.turn = 1;
-      round.phase = 'ready';
-      return true;
-    }
-    const playSpare = index === 3 && step === 2 && round.points[0] === round.points[1];
-    if ((step >= 2 && !playSpare) || (index === 4 && round.points.includes(2))) {
+    const playSpare = index === 1 && step === 2 && round.points[0] === round.points[1];
+    if ((step >= 2 && !playSpare) || (index === 2 && round.points.includes(2))) {
       finishChallenge(game);
     } else {
       Object.assign(round, { step: step + 1, phase: 'ready', turn: 0 });
@@ -171,16 +114,8 @@
         round.questions = phase === 'review' ? item.questions : item.questions.map(([prompt]) => [prompt]);
       }
     }
-    if (index === 1) {
-      round.mode = config.charades[step].mode;
-      if (phase === 'play') round.prompt = config.charades[step].decks[turn][game.gauntletPlay.card];
-    }
-    if (index === 2 && ['play', 'review'].includes(phase)) {
-      const riddle = config.riddles[step];
-      round.questions = [phase === 'review' ? riddle : [riddle[0]]];
-    }
-    if (index === 3 && ['play', 'review'].includes(phase)) round.prompt = config.sameBrain[step];
-    if (index === 4 && phase !== 'ready') {
+    if (index === 1 && ['play', 'review'].includes(phase)) round.prompt = config.sameBrain[step];
+    if (index === 2 && phase !== 'ready') {
       round.prompt = config.lastWord[step];
       round.speaker = Math.floor(game.gauntletPlay.rotation / 2) % 2 + 1;
       if (phase === 'review' || phase === 'complete') round.team = heatWinner;
@@ -620,14 +555,6 @@
           optionalText(prompt, 'Memory question', 160), optionalText(answer, 'Memory answer', 160)
         ])
       })),
-      charades: fixed(challenges.charades, 3, 'Say It, Show It').map(heat => {
-        if (!['say', 'show'].includes(heat?.mode)) throw new Error('Choose Say It or Show It for each heat.');
-        return { mode: heat.mode, decks: fixed(heat.decks, 2, 'Charades packs').map(deck =>
-          requiredList(deck, 1, 60, 'Each charades pack').map(prompt => requiredText(prompt, 'Charades prompt', 100))) };
-      }),
-      riddles: fixed(challenges.riddles, 3, 'Riddle Duel').map(([prompt, answer, explanation]) => [
-        requiredText(prompt, 'Riddle', 280), requiredText(answer, 'Riddle answer', 160), optionalText(explanation ?? '', 'Riddle explanation', 160)
-      ]),
       sameBrain: fixed(challenges.sameBrain, 4, 'Same Brain').map(prompt => requiredText(prompt, 'Same Brain prompt', 160)),
       lastWord: fixed(challenges.lastWord, 3, 'Last Word').map(prompt => requiredText(prompt, 'Last Word category', 160))
     };

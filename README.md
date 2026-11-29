@@ -64,38 +64,25 @@ the host and TV displays. You can reveal its answer and any answer photo.
 Close Dev mode to resume the live game. Previews do not alter scores or
 mark clues as played. Family Krillion previews show prompts only.
 
-## Five-game Gauntlet
+## Three-game Gauntlet
 
-The two Family Krillion finalists start the Gauntlet on zero. Open **Setup &
-questions → Gauntlet** to prepare the challenges. A saved question JSON from
-the earlier release loads into this version. The older trivia questions are
-available under **Spare trivia**.
+The two Family Krillion finalists start the Gauntlet on zero. Use **Setup &
+questions → Gauntlet** to prepare the challenges. Existing question JSON and
+photo uploads can load into this release.
 
-1. **Flash Memory.** Upload three photos and enter three questions and answers
-   per photo. Show each photo for 12 seconds. The photo hides and the players
-   have 30 seconds to write their answers. Enter each team's number correct,
-   then reveal the answers and photo. The highest total wins the point.
-2. **Say It, Show It.** Both teams play all three heats with a separate pack
-   per team. Each turn lasts 30 seconds. The clue-giver faces the TV and the
-   guesser faces away. Use **Correct** or **Pass** to advance. Swap player
-   roles after each heat. The team with the most correct guesses wins.
-3. **Riddle Duel.** Show three standalone riddles one at a time. Each team
-   gets one buzz-in attempt per riddle. Mark the first team correct or let
-   the other team try if they miss. The team with the most correct answers
-   wins the point. The host can reveal a riddle with no score.
-4. **Same Brain.** All four players write a private answer, then reveal
-   together. Tick each team that matched. The fourth prompt is the decider
-   if the first three end level.
-5. **Last Word.** Both teams stand and alternate speakers. Click **Accept &
-   pass** to switch teams and restart the five-second clock. Award the heat
-   to the other team on an invalid answer, a repeat or a timeout. First to
-   win two categories takes the point.
+1. **Flash Memory.** Show three photos for 12 seconds each. After a photo hides,
+   both teams have 30 seconds to write answers to three questions. Enter each
+   team's number correct, then reveal the answers and photo. Highest total wins.
+2. **Same Brain.** Each player writes privately, then all reveal together.
+   Tick each team whose answers matched. Use the spare fourth prompt if the
+   first three end level. A solo finalist can choose a stand-in for this game.
+3. **Last Word.** Teams alternate speakers. Click **Accept & pass** to hand
+   over and reset the five-second clock. An invalid answer, a repeat or a
+   timeout loses the heat. First to win two categories takes the point.
 
-Each game win earns one point. Drawn games award zero. Play all five, then
-open the final leaderboard or run the Fermi tiebreaker if the finalists
-finish level. If a solo team reaches the final, give them a stand-in for the
-two partner challenges.
+Each game win earns one Gauntlet point. Drawn games award zero. Play all
+three, then reveal the leaderboard or use the Fermi tiebreaker if the
+finalists finish level.
 
 **Dev mode** can rehearse each challenge with a separate scoreboard. **Export
-JSON** includes the challenge content and Flash Memory photos. The starter
-decks, riddles and categories are editable. Flash Memory uses your own photos.
+JSON** includes the three games' setup and the Flash Memory photos.

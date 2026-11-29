@@ -207,8 +207,6 @@
 
   const gauntletRules = [
     'Study the photo for 12 seconds. When it disappears, write your team’s answers in 30 seconds.',
-    'One player faces the TV and gives clues. Their teammate faces away and guesses. Swap roles each heat.',
-    'Buzz in when you can solve the riddle. Each team gets one try per riddle. Most correct across three wins.',
     'Write one answer each in secret. Reveal together. Your team scores a match if both answers mean the same thing.',
     'Alternate teams and speakers. You have five seconds to give a valid answer nobody has used.'
   ];
@@ -218,16 +216,15 @@
     const name = id => safe(teams.find(team => team.id === id)?.name);
     const tally = '<div class="gauntlet-tally">' + teams.map((team, i) =>
       '<span ' + tone(team.id) + '>' + safe(team.name) + '<b>' + round.points[i] + '</b></span>').join('') + '</div>';
-    const status = ['Photo ', 'Heat ', 'Riddle ', 'Prompt ', 'Heat '][index];
+    const status = ['Photo ', 'Prompt ', 'Heat '][index];
     const clock = round.deadline == null ? '' : '<strong class="gauntlet-clock" data-gauntlet-clock="' + round.deadline + '"></strong>';
     const photo = round.photo ? '<div class="gauntlet-image question-photo">' + photoMarkup(round.photo) + '</div>' : '';
-    const questions = round.questions ? '<ol class="gauntlet-questions">' + round.questions.map(([prompt, answer, explanation]) =>
+    const questions = round.questions ? '<ol class="gauntlet-questions">' + round.questions.map(([prompt, answer]) =>
       '<li><span>' + safe(prompt) + '</span>' + (answer === undefined ? '' : '<strong>' + safe(answer) + '</strong>') +
-      (explanation ? '<small>' + safe(explanation) + '</small>' : '') + '</li>').join('') + '</ol>' : '';
-    const charadeMode = round.mode === 'say' ? 'Describe it' : 'Act it out silently';
+      '</li>').join('') + '</ol>' : '';
     let body;
     if (phase === 'ready') {
-      body = '<p>' + gauntletRules[index] + '</p>' + (index === 1 ? '<h3>' + name(round.team) + ' · ' + charadeMode + '</h3>' : '');
+      body = '<p>' + gauntletRules[index] + '</p>';
     } else if (phase === 'complete') {
       body = '<h3>' + (round.winner == null ? 'Draw' : name(round.winner) + ' wins the point') + '</h3>' + tally;
     } else if (index === 0) {
@@ -235,19 +232,14 @@
         phase === 'scoring' ? '<p>Pens down</p>' : phase === 'review' ? '<p>Answers</p>' : '<p>Write one set of answers per team</p>') +
         photo + questions + (phase === 'review' ? tally : '');
     } else if (index === 1) {
-      body = '<p>' + name(round.team) + ' · ' + charadeMode + '</p>' + (phase === 'play' ?
-        '<h3 class="gauntlet-live-prompt">' + safe(round.prompt) + '</h3>' : '<h3>Heat finished</h3>' + tally);
-    } else if (index === 2) {
-      body = questions + (phase === 'review' ? tally : '');
-    } else if (index === 3) {
       body = '<h3>' + safe(round.prompt) + '</h3>' + (phase === 'review' ? tally : '<p>Write privately, then reveal together.</p>');
     } else {
       body = '<h3>' + safe(round.prompt) + '</h3>' + (phase === 'review' ? '<p>' + name(round.heatWinner) + ' wins the heat</p>' + tally :
         '<p>' + name(round.team) + ' · Player ' + round.speaker + (phase === 'expired' ? ' · Time' : '') + '</p>');
     }
     return '<section class="gauntlet-screen gauntlet-' + index + (round.photo ? ' with-photo' : '') +
-      '" data-gauntlet-phase="' + phase + '"><div class="gauntlet-title"><span>Game ' + (index + 1) + ' of 5' +
-      (status && phase !== 'complete' ? ' · ' + status + (round.step + 1) : '') + '</span><h2>' + engine.gauntletNames[index] +
+      '" data-gauntlet-phase="' + phase + '"><div class="gauntlet-title"><span>Game ' + (index + 1) + ' of ' + engine.gauntletNames.length +
+      (phase !== 'complete' ? ' · ' + status + (round.step + 1) : '') + '</span><h2>' + engine.gauntletNames[index] +
       '</h2></div>' + body + clock + '</section>';
   }
 
@@ -465,8 +457,10 @@
   let state = saved?.game ?? engine.newGame(engine.clone(window.sampleGames), ['Team 1', 'Team 2', 'Team 3', 'Team 4']);
   function upgradeState(game) {
     const challenges = game.content.gauntletChallenges;
-    if (challenges?.code && !challenges.riddles && game.gauntletPlay?.index === 2 && game.gauntletPlay.phase === 'play') {
-      game.gauntletPlay = engine.newGauntlet(2);
+    const round = game.gauntletPlay;
+    if (challenges?.charades && round?.index > 0) {
+      // Saved five-game finals numbered Same Brain and Last Word as 3 and 4.
+      game.gauntletPlay = round.index > 2 ? { ...round, index: round.index - 2 } : engine.newGauntlet(1);
     }
     game.content.gauntletChallenges = engine.upgradeGauntletChallenges(challenges);
     if (game.stage === 3 && game.active.length === 2 && !game.presented && !game.current && !game.estimate &&
@@ -933,17 +927,15 @@
     const next = (label, action, variant = 'primary wide') => button(label, 'gauntlet-' + action, { variant });
     let controls;
     if (phase === 'ready') {
-      const start = ['Show photo · 12s', 'Start heat · 30s', 'Show riddle', 'Show prompt', 'Start heat · 5s'][index];
+      const start = ['Show photo · 12s', 'Show prompt', 'Start heat · 5s'][index];
       controls = index === 0 && !ready ? '<p>Upload a photo and write three questions and answers for Photo ' + (step + 1) + '.</p>' +
         next('Edit Flash Memory', 'setup') : next(start, 'start');
     } else if (phase === 'complete') {
-      controls = preview ? next('Replay this game', 'replay') : index < 4 ? next('Next game', 'next') :
+      controls = preview ? next('Replay this game', 'replay') : !engine.gauntletComplete(game) ? next('Next game', 'next') :
         (engine.cutoffTeams(game).length > 1 ? button('Play Fermi tiebreaker', 'estimate-start', { variant: 'primary wide' }) :
           next('Reveal final leaderboard', 'finish'));
     } else if (phase === 'review') {
-      const label = index === 2 ? (step === 2 ? 'Show Riddle Duel result' : 'Next riddle') :
-        index === 1 && game.gauntletPlay.turn === 0 ? 'Next team' : 'Continue';
-      controls = next(label, 'continue');
+      controls = next('Continue', 'continue');
     } else if (index === 0 && phase === 'scoring') {
       controls = '<form id="gauntlet-score" class="gauntlet-form"><div class="answer-preview"><span class="eyebrow">Host answers</span><ol>' +
         config.memory[step].questions.map(([, answer]) => '<li>' + safe(answer) + '</li>').join('') + '</ol></div>' +
@@ -951,21 +943,10 @@
           [0, 1, 2, 3].map(score => '<option>' + score + '</option>').join('') + '</select></label>').join('') +
         '<button class="button primary wide">Score &amp; reveal photo</button></form>';
     } else if (index === 1) {
-      controls = '<div class="judging">' + next('Correct', 'correct', 'correct') + next('Pass', 'pass', 'quiet') + '</div>';
-    } else if (index === 2) {
-      const [, answer, explanation] = config.riddles[step];
-      controls = '<div class="answer-preview"><span class="eyebrow">Host answer</span><strong>' + safe(answer) + '</strong>' +
-        (explanation ? '<p>' + safe(explanation) + '</p>' : '') + '</div>' + names.map((name, id) => {
-          const disabled = game.gauntletPlay.tried.includes(id);
-          return '<div class="gauntlet-riddle-team"><strong>' + name + (disabled ? ' · Attempt used' : '') + '</strong><div class="judging">' +
-            button('Correct', 'gauntlet-riddle-correct', { id, variant: 'correct', disabled, title: view.teams[id].name + ' correct' }) +
-            button('Incorrect', 'gauntlet-riddle-incorrect', { id, variant: 'incorrect', disabled, title: view.teams[id].name + ' incorrect' }) + '</div></div>';
-        }).join('') + next('Reveal answer with no score', 'riddle-reveal', 'quiet wide');
-    } else if (index === 3) {
       controls = '<form id="gauntlet-match" class="gauntlet-form"><p>Tick each team whose players gave matching answers.</p>' +
         names.map((name, i) => '<label class="check"><input type="checkbox" name="match-' + i + '"> ' + name + ' matched</label>').join('') +
         '<button class="button primary wide">Score matches</button></form>';
-    } else if (index === 4) {
+    } else if (index === 2) {
       const other = view.teams.find(item => item.id !== team);
       controls = '<p>' + (phase === 'expired' ? 'Time is up. Make the call for the last answer.' : 'Pass the turn as soon as you hear a valid answer.') + '</p>' +
         next('Accept &amp; pass', 'pass-turn') + next('Award heat to ' + safe(other?.name), 'lose-turn', 'incorrect wide');
@@ -1079,7 +1060,7 @@
       '</span><h1>' + title + '</h1><p>' +
       (view.welcome ? 'Draw your teams before the opening estimate.' : view.reaping ? 'Reveal the teams before the Fermi game.' : view.elimination ? 'Reveal which teams advance.' : view.estimate ? 'Teams submit guesses before the benchmark is revealed.' :
       ['Scores carry into round two.', engine.hasElimination(state) ? 'The lowest-scoring team is eliminated after this round.' : 'Every team advances to Family Krillion.',
-        'Each team answers. Rarer valid answers earn more points.', 'Five head-to-head games. Each win earns one point.', 'See who took the night.'][stage]) +
+        'Each team answers. Rarer valid answers earn more points.', 'Three head-to-head games. Each win earns one point.', 'See who took the night.'][stage]) +
       '</p></div><div class="hero-art" aria-hidden="true"><span></span><i></i><b></b></div></header>' +
       '<div class="host-grid"><section class="card play-card">' + currentPanel(view) + '</section>' +
       '<div class="host-side">' + hostControls(view) + ((!view.welcome && (!view.reaping || view.reaping.drawn.length === view.reaping.total && view.reaping.total > 0)) ? rankings() : '') + '</div></div>' +
@@ -1158,7 +1139,7 @@
   }
 
   function gauntletEditor() {
-    const { memory, charades, riddles, sameBrain, lastWord } = draft.gauntletChallenges;
+    const { memory, sameBrain, lastWord } = draft.gauntletChallenges;
     const item = (name, contents) => '<section class="editor-pair"><h3>' + name + '</h3>' + contents + '</section>';
     switch (editorIndex) {
       case 0:
@@ -1167,19 +1148,9 @@
             field('Question ' + (row + 1), 'memory-question-' + index + '-' + row, prompt, 160) +
             field('Answer ' + (row + 1), 'memory-answer-' + index + '-' + row, answer, 160)).join(''))).join('');
       case 1:
-        return '<p>Use a different pack for each finalist. Enter one prompt per line.</p>' + charades.map(({ mode, decks }, index) =>
-          item('Heat ' + (index + 1), '<label class="field"><span>Clue type</span><select data-field="charades-mode-' + index + '">' +
-            '<option value="say"' + (mode === 'say' ? ' selected' : '') + '>Say It · describe</option><option value="show"' +
-            (mode === 'show' ? ' selected' : '') + '>Show It · act</option></select></label>' + decks.map((deck, team) =>
-            field('Finalist ' + (team + 1), 'charades-deck-' + index + '-' + team, deck.join('\n'), 6060, true)).join(''))).join('');
-      case 2:
-        return riddles.map(([prompt, answer, explanation], index) => item('Riddle ' + (index + 1),
-          field('Riddle', 'riddle-question-' + index, prompt, 280, true) + field('Answer', 'riddle-answer-' + index, answer, 160) +
-          field('Reveal explanation', 'riddle-explanation-' + index, explanation, 160))).join('');
-      case 3:
         return sameBrain.map((prompt, index) => field(index === 3 ? 'Spare prompt for a draw' : 'Prompt ' + (index + 1),
           'match-prompt-' + index, prompt, 160)).join('');
-      case 4:
+      case 2:
         return lastWord.map((prompt, index) => field('Category ' + (index + 1), 'last-prompt-' + index, prompt, 160)).join('');
     }
   }
@@ -1243,9 +1214,6 @@
       const config = draft.gauntletChallenges;
       const [kind, field, item] = key.split('-');
       if (kind === 'memory') config.memory[Number(item)].questions[row][field === 'question' ? 0 : 1] = target.value;
-      else if (kind === 'charades' && field === 'mode') config.charades[row].mode = target.value;
-      else if (kind === 'charades') config.charades[Number(item)].decks[row] = target.value.split(/\r?\n/u).filter(line => line.trim());
-      else if (kind === 'riddle') config.riddles[row][['question', 'answer', 'explanation'].indexOf(field)] = target.value;
       else if (kind === 'match') config.sameBrain[row] = target.value;
       else if (kind === 'last') config.lastWord[row] = target.value;
     } else if (editTab === 'family') {
