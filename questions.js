@@ -179,9 +179,9 @@ window.previousSampleFamily = [
 
 window.estimationQuestions = {
   opening: {
-    prompt: 'About how many standard 375 mL cans of water would it take to fill a 25-metre swimming pool?',
-    target: 1333333,
-    explanation: 'Assume the pool is 12.5 metres wide and 1.6 metres deep on average. That gives 500,000 litres. Divide by 0.375 litres per can and round to the nearest whole can.'
+    prompt: 'If you stacked copies of Big Ben’s clock tower, how many would it take to match the height of the Burj Khalifa? Round to the nearest whole tower.',
+    target: 9,
+    explanation: 'The Elizabeth Tower is 96 m tall. The Burj Khalifa is 828 m tall. 828 ÷ 96 = 8.625, which rounds to 9 towers.'
   },
   ties: [
     { prompt: 'You’re paving a 5 km footpath in one row. If each tile is 12 cm long and there are no gaps, about how many tiles do you need?', target: 41667, explanation: '5 km is 500,000 cm. Divide by 12 cm and round to the nearest whole tile.' },
