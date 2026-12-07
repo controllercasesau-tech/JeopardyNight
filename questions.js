@@ -184,7 +184,7 @@ window.estimationQuestions = {
     explanation: 'The Elizabeth Tower is 96 m tall. The Burj Khalifa is 828 m tall. 828 ÷ 96 = 8.625, which rounds to 9 towers.'
   },
   ties: [
-    { prompt: 'You’re paving a 5 km footpath in one row. If each tile is 12 cm long and there are no gaps, about how many tiles do you need?', target: 41667, explanation: '5 km is 500,000 cm. Divide by 12 cm and round to the nearest whole tile.' },
+    { prompt: 'The LEGO Icons Titanic model is about 1.35 metres long. How many pieces are in the set?', target: 9090, explanation: 'LEGO lists 9,090 pieces for the Titanic set (10294).' },
     { prompt: 'A city has 2.1 million people. If each person uses a metre of dental floss a week, how many kilometres of floss would they use in 52 weeks?', target: 109200, explanation: '2,100,000 × 52 metres gives 109,200,000 metres, or 109,200 km.' },
     { prompt: 'If each person in a crowd of 57,500 finishes a 600 mL bottle of water at a game, how many litres do they drink altogether?', target: 34500, explanation: '57,500 × 0.6 litres gives 34,500 litres.' },
     { prompt: 'A jar holds 290 jelly beans. About how many jars would you need for two million jelly beans? Round to the nearest whole jar.', target: 6897, explanation: '2,000,000 ÷ 290 is about 6,896.55, so the benchmark is 6,897 jars.' },
