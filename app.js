@@ -619,7 +619,7 @@
   };
   const gauntletCues = ['flashMemory', 'sameBrain', 'lastWord'];
   const openingCues = new Set(['welcome', 'reaping', 'reapingRoll']);
-  const phoneLoopSeconds = 6;
+  const phoneTrackSeconds = 60;
 
   function unlockSound() {
     if (muted) return;
@@ -674,25 +674,46 @@
     openingVoices = [];
   }
 
-  function makePhoneLoop() {
-    const sampleRate = audioContext.sampleRate;
-    const buffer = audioContext.createBuffer(1, phoneLoopSeconds * sampleRate, sampleRate);
+  function makePhoneSoundtrack() {
+    const sampleRate = 24000;
+    const buffer = audioContext.createBuffer(1, phoneTrackSeconds * sampleRate, sampleRate);
     const samples = buffer.getChannelData(0);
-    const melody = [
-      [0,220,.56,.021],[.55,329.63,.36,.023],[1.05,261.63,.32,.023],
-      [1.5,220,.62,.021],[2.12,293.66,.33,.023],[2.6,261.63,.32,.022],
-      [3,196,.58,.021],[3.55,293.66,.36,.023],[4.05,246.94,.32,.022],
-      [4.5,196,.63,.021],[5.06,261.63,.36,.023],[5.55,207.65,.4,.022]
-    ];
-    for (const [offset, pitch, duration, level] of melody) {
+    const frequency = midi => 440 * 2 ** ((midi - 69) / 12);
+    function addNote(offset, pitch, duration, level, attack = .016, release = .15) {
       const start = Math.round(offset * sampleRate);
       const stop = Math.min(samples.length, start + Math.round(duration * sampleRate));
       for (let i = start; i < stop; i++) {
         const time = (i - start) / sampleRate;
-        const envelope = Math.min(1, time / .015, (stop - i) / (sampleRate * .18));
+        const envelope = Math.min(1, time / attack, (stop - i) / (sampleRate * release));
         const phase = 2 * Math.PI * pitch * time;
         samples[i] += level * envelope * (.85 * Math.sin(phase) + .15 * Math.sin(phase * 2));
       }
+    }
+
+    const chords = [
+      [45,57,60,64,67,69,72], [41,57,60,65,69,72,77], [48,55,60,64,67,72,76],
+      [43,55,59,62,67,71,74], [38,57,62,65,69,72,77], [40,56,59,64,68,71,76]
+    ];
+    const sections = [
+      { progression: [0,1,2,3,0], notes: [0,2,1,3,2,1] },
+      { progression: [1,0,4,3,5], notes: [1,2,3,2,4,2] },
+      { progression: [0,4,1,2,5], notes: [2,3,1,4,3,2] },
+      { progression: [0,1,4,5,5], notes: [1,3,2,4,2,3,1,4,2,5,3,4] }
+    ];
+    sections.forEach(({ progression, notes }, section) => {
+      const spacing = 3 / notes.length;
+      progression.forEach((chord, bar) => {
+        const [bass, ...keys] = chords[chord];
+        const start = (section * progression.length + bar) * 3;
+        addNote(start, frequency(bass), 1.3, .045, .025, .23);
+        addNote(start + 1.5, frequency(bass + 12), 1.3, .03, .025, .23);
+        notes.forEach((note, i) => {
+          addNote(start + i * spacing, frequency(keys[note]), spacing * .78, i % 2 ? .044 : .055);
+        });
+      });
+    });
+    for (let second = 1; second < phoneTrackSeconds; second++) {
+      addNote(second, second >= 50 ? 1440 : 1150, .043, .11, .002, .04);
     }
     return buffer;
   }
@@ -711,14 +732,14 @@
     if (phoneMusic?.deadline === phone.ends) return;
     stopPhoneMusic();
 
-    phoneBuffer ??= makePhoneLoop();
+    phoneBuffer ??= makePhoneSoundtrack();
+    const seconds = Math.min(phoneTrackSeconds, (phone.ends - Date.now()) / 1000);
+    if (seconds <= 0) return;
     const source = audioContext.createBufferSource();
     source.buffer = phoneBuffer;
-    source.loop = true;
     source.connect(cueVolume);
     const start = audioContext.currentTime;
-    const seconds = (phone.ends - now) / 1000;
-    source.start(start, Math.max(0, 60 - seconds) % phoneLoopSeconds);
+    source.start(start, phoneTrackSeconds - seconds);
     source.stop(start + seconds);
     phoneMusic = { source, deadline: phone.ends };
     source.onended = () => {
@@ -752,8 +773,8 @@
       phone?.ends ?? state.gauntletPlay?.deadline ?? state.familyDeadline;
     const seconds = deadline == null ? 0 : secondsLeft(deadline, now);
     if (deadline === lastDeadline && seconds < lastSeconds) {
-      if (seconds > 0) playCue('tick');
-      else if (phone) playCue('phoneTimeout');
+      if (phone && seconds === 0) playCue('phoneTimeout');
+      else if (!phone && seconds > 0) playCue('tick');
     }
     lastDeadline = deadline;
     lastSeconds = seconds;
