@@ -50,9 +50,14 @@ When a team must be eliminated after Jeopardy or Family Krillion, confirm
 the cutoff to show the standings on TV. Click Reveal who advances when
 everyone is ready, then continue to the next round.
 
-The host browser plays a drumroll for each team draw, a buzzer at Pens down,
-and a short champion sting. It uses the laptop's selected audio output.
-Use Mute sound in the host toolbar to toggle all cues.
+The host browser plays jingles for the Reaping, Fermi, both Jeopardy
+boards, Family Krillion and each Gauntlet game. A bonus clue plays a
+chime when it first comes up. Phone a Friend, Family Krillion, both
+Flash Memory countdowns and Last Word tick with the displayed seconds.
+The elimination reveal plays a rising phrase for the advancing teams
+and a descending phrase for the departing team. The host's Mute sound
+button controls every effect, and audio follows the laptop's selected
+output.
 
 Photo clues: For a Jeopardy or Gauntlet question, use Upload clue photo
 for the guessing image and Upload answer photo for the reveal image. When

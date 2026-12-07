@@ -57,10 +57,12 @@
       '</section>';
   }
 
-  function tickPhone() {
+  const secondsLeft = (deadline, now) => Math.max(0, Math.ceil((deadline - now) / 1000));
+
+  function tickPhone(now) {
     const timer = app.querySelector('[data-deadline]');
     if (!timer) return;
-    const remaining = Math.max(0, Math.ceil((Number(timer.dataset.deadline) - Date.now()) / 1000));
+    const remaining = secondsLeft(Number(timer.dataset.deadline), now);
     timer.textContent = Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0');
     if (!remaining) {
       timer.closest('.phone-card').classList.add('phone-expired');
@@ -77,20 +79,22 @@
 
   let onFamilyTimeUp;
   let onGauntletTimeUp;
+  let onCountdown;
   let liveFamilyDeadline;
   function tickGauntletClock(root, now) {
     for (const clock of root.querySelectorAll('[data-gauntlet-clock]')) {
-      const seconds = Math.max(0, Math.ceil((Number(clock.dataset.gauntletClock) - now) / 1000));
+      const seconds = secondsLeft(Number(clock.dataset.gauntletClock), now);
       clock.textContent = seconds ? seconds + 's' : 'Time';
       clock.closest('.gauntlet-screen').classList.toggle('gauntlet-timed-out', !seconds);
     }
   }
 
   function tickClocks() {
-    tickPhone();
+    const now = Date.now();
+    tickPhone(now);
     for (const clock of app.querySelectorAll('[data-family-deadline]')) {
       const deadline = Number(clock.dataset.familyDeadline);
-      const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      const seconds = secondsLeft(deadline, now);
       if (seconds > 0) liveFamilyDeadline = deadline;
       else if (liveFamilyDeadline === deadline) {
         liveFamilyDeadline = null;
@@ -106,8 +110,8 @@
       const scoring = app.querySelector('[data-family-scoring]');
       if (scoring) scoring.disabled = seconds > 0;
     }
-    const now = Date.now();
     tickGauntletClock(app, now);
+    onCountdown?.(now);
     onGauntletTimeUp?.(now);
   }
   setInterval(tickClocks, 100);
@@ -520,6 +524,24 @@
   let muted = read(soundKey, false);
   let audioContext;
   let cueVolume;
+  let audioResume;
+  const cues = {
+    reaping: [[0,196,.2],[.16,233.08,.2],[.32,293.66,.32]],
+    draw: [[0,110,.09],[.09,127,.08],[.18,115,.08],[.27,135,.08],[.36,147,.08],[.48,245,.16]],
+    fermi: [[0,329.63,.12],[.13,392,.12],[.26,587.33,.24]],
+    jeopardy: [[0,261.63,.15],[.15,392,.15],[.31,523.25,.3],[.31,659.25,.3]],
+    jeopardyTwo: [[0,293.66,.13],[.14,440,.13],[.28,587.33,.14],[.42,739.99,.3]],
+    family: [[0,293.66,.12],[.11,369.99,.12],[.23,440,.17],[.43,587.33,.31]],
+    flashMemory: [[0,523.25,.14],[.13,659.25,.15],[.26,783.99,.31]],
+    sameBrain: [[0,392,.16],[.19,392,.16],[.38,523.25,.28],[.38,659.25,.28]],
+    lastWord: [[0,220,.1],[.1,293.66,.11],[.21,392,.12],[.33,440,.27]],
+    bonus: [[0,523.25,.15],[.09,659.25,.19],[.19,783.99,.22],[.31,1046.50,.38],[.31,1318.51,.29]],
+    tick: [[0,1150,.034]],
+    pens: [[0,147,.22],[.23,110,.16]],
+    cutoff: [[0,329.63,.15],[.13,392,.14],[.27,523.25,.32],[.68,293.66,.17],[.84,246.94,.17],[1,196,.31]],
+    winner: [[0,261.63,.15],[.14,329.63,.15],[.28,392,.17],[.47,523.25,.32],[.47,659.25,.32]]
+  };
+  const gauntletCues = ['flashMemory', 'sameBrain', 'lastWord'];
 
   function unlockSound() {
     if (muted) return;
@@ -531,28 +553,31 @@
         cueVolume = audioContext.createGain();
         cueVolume.connect(audioContext.destination);
       }
-      if (audioContext.state === 'suspended') audioContext.resume().catch(() => {});
+      if (audioContext.state !== 'running' && !audioResume) {
+        audioResume = audioContext.resume().catch(() => {}).finally(() => { audioResume = null; });
+      }
     } catch {
       // The game remains playable when the browser has no audio output.
     }
   }
 
   function playCue(cue) {
-    if (muted || audioContext?.state !== 'running' || !cueVolume) return;
-    const patterns = {
-      draw: [[0,110,.09],[.09,127,.08],[.18,115,.08],[.27,135,.08],[.36,147,.08],[.48,245,.16]],
-      pens: [[0,147,.22],[.23,110,.16]],
-      winner: [[0,261.63,.15],[.14,329.63,.15],[.28,392,.17],[.47,523.25,.32],[.47,659.25,.32]]
-    };
+    if (muted || !cueVolume) return;
+    if (audioContext.state !== 'running') {
+      if (cue !== 'tick') audioResume?.then(() => { if (audioContext.state === 'running') playCue(cue); });
+      return;
+    }
+    const click = cue === 'tick';
+    const buzzer = cue === 'pens';
     const start = audioContext.currentTime + .01;
-    patterns[cue].forEach(([offset, pitch, duration]) => {
+    cues[cue].forEach(([offset, pitch, duration]) => {
       const tone = audioContext.createOscillator();
       const volume = audioContext.createGain();
       const time = start + offset;
-      tone.type = cue === 'pens' ? 'square' : 'triangle';
+      tone.type = buzzer ? 'square' : 'triangle';
       tone.frequency.value = pitch;
       volume.gain.setValueAtTime(0, time);
-      volume.gain.linearRampToValueAtTime(cue === 'pens' ? .045 : .075, time + .012);
+      volume.gain.linearRampToValueAtTime(click ? .023 : buzzer ? .045 : .075, time + (click ? .002 : .012));
       volume.gain.exponentialRampToValueAtTime(.001, time + duration);
       tone.connect(volume);
       volume.connect(cueVolume);
@@ -561,13 +586,24 @@
     });
   }
 
-  onFamilyTimeUp = () => playCue('pens');
   const modal = document.createElement('dialog');
   document.body.append(modal);
 
   let devPreview = null;
   let devGauntlet = null;
   let devSelection = '0:0:0';
+  let lastDeadline;
+  let lastSeconds;
+
+  onFamilyTimeUp = () => { if (!devPreview) playCue('pens'); };
+  onCountdown = now => {
+    const deadline = devPreview ? devGauntlet?.gauntletPlay.deadline :
+      state.phone?.ends ?? state.gauntletPlay?.deadline ?? state.familyDeadline;
+    const seconds = deadline == null ? 0 : secondsLeft(deadline, now);
+    if (deadline === lastDeadline && seconds < lastSeconds && seconds > 0) playCue('tick');
+    lastDeadline = deadline;
+    lastSeconds = seconds;
+  };
 
   function broadcast() {
     const view = devPreview ? { preview: devPreview } : engine.audience(state);
@@ -592,12 +628,30 @@
     message = '';
     persist();
     render();
+    playTransitionCue(previous);
+    return true;
+  }
+
+  function playTransitionCue(previous) {
     if (previous.stage !== 4 && state.stage === 4 && audioContext && !muted) {
       const result = state.results.at(-1);
       const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       setTimeout(() => { if (state.results.at(-1) === result) playCue('winner'); }, reducedMotion ? 0 : 2700);
+    } else if (state.gauntletPlay && state.gauntletPlay.index !== previous.gauntletPlay?.index) {
+      playCue(gauntletCues[state.gauntletPlay.index]);
+    } else if (state.stage > previous.stage && state.stage < 4) {
+      playCue([null, 'jeopardyTwo', 'family', 'flashMemory'][state.stage]);
+    } else if (previous.welcome && !state.welcome) {
+      playCue('jeopardy');
+    } else if (state.estimate?.purpose === 'opening' && !previous.estimate) {
+      playCue('fermi');
+    } else if (!previous.reaping && state.reaping) {
+      playCue('reaping');
+    } else if (!previous.clue && state.clue?.bonus) {
+      playCue('bonus');
+    } else if (!previous.elimination?.revealed && state.elimination?.revealed) {
+      playCue('cutoff');
     }
-    return true;
   }
 
   function undo() {
@@ -963,7 +1017,9 @@
     const preview = modal.querySelector('.dev-preview');
     preview.innerHTML = gauntletScreen(view.gauntlet, view.teams) + gauntletControls(devGauntlet, view, true);
     hydratePhotos(preview);
-    tickGauntletClock(preview, Date.now());
+    const now = Date.now();
+    tickGauntletClock(preview, now);
+    onCountdown(now);
     broadcast();
   }
 
@@ -983,6 +1039,9 @@
       if (action === 'replay') devGauntlet.gauntletPlay = engine.newGauntlet(devGauntlet.gauntletPlay.index);
       else if (!engine.playGauntlet(devGauntlet, action, input, now)) return;
       renderDevGauntlet();
+      const { index, step, phase } = devGauntlet.gauntletPlay;
+      if (action === 'start' && step === 0) playCue(gauntletCues[index]);
+      if (action === 'expire' && phase !== 'answering') playCue('pens');
       return;
     }
     if (action === 'finish') {
@@ -992,7 +1051,7 @@
       if (!engine.playGauntlet(state, action, input, now)) return;
       persist();
       render();
-      if (state.gauntletPlay.phase !== 'answering') playCue('pens');
+      if (!devPreview && state.gauntletPlay.phase !== 'answering') playCue('pens');
     } else {
       change(game => engine.playGauntlet(game, action, input, now));
     }
@@ -1483,6 +1542,7 @@
   modal.addEventListener('click', async event => {
     const target = event.target.closest('[data-action]');
     if (!target || target.disabled) return;
+    unlockSound();
     if (target.dataset.action.startsWith('gauntlet-')) {
       gauntletAction(target.dataset.action.slice(9), Number(target.dataset.id), Date.now(), true);
       return;
