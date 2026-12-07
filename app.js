@@ -143,7 +143,11 @@
   }
 
   const photoKey = id => 'games-night.photo.' + id;
-  const validPhoto = data => typeof data === 'string' && data.length <= 6_000_000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/u.test(data);
+  const maxPhotoBytes = 12 * 1024 * 1024;
+  const maxPhotoDataLength = Math.ceil(maxPhotoBytes / 3) * 4 + 32;
+  const photoTypes = ['image/jpeg', 'image/png', 'image/webp'];
+  const validPhoto = data => typeof data === 'string' && data.length <= maxPhotoDataLength &&
+    /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/u.test(data);
   let photoDb;
 
   function openPhotoDb() {
@@ -160,14 +164,18 @@
   }
 
   async function loadPhoto(id) {
-    const legacy = read(photoKey(id), null);
-    if (validPhoto(legacy)) return legacy;
-    const db = await openPhotoDb();
-    return new Promise((resolve, reject) => {
-      const request = db.transaction('photos').objectStore('photos').get(id);
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
+    try {
+      const db = await openPhotoDb();
+      const source = await new Promise((resolve, reject) => {
+        const request = db.transaction('photos').objectStore('photos').get(id);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      if (validPhoto(source)) return source;
+    } catch {
+      // Older photos can still be available in local storage.
+    }
+    return read(photoKey(id), null);
   }
 
   async function savePhotos(photos) {
@@ -183,12 +191,21 @@
 
   function photoMarkup(id, source) {
     if (!id) return '';
-    const legacy = source ?? read(photoKey(id), null);
-    const attributes = validPhoto(legacy) ? 'src="' + safe(legacy) + '"' : 'hidden data-photo-id="' + safe(id) + '"';
+    const attributes = validPhoto(source) ? 'src="' + safe(source) + '"' : 'hidden data-photo-id="' + safe(id) + '"';
     return '<img class="clue-photo" ' + attributes + ' alt="Trivia photo">';
   }
 
   function hydratePhotos(root) {
+    for (const image of root.querySelectorAll('.editor-photo .clue-photo')) {
+      const size = image.nextElementSibling;
+      const showSize = () => {
+        if (!image.naturalWidth) return;
+        size.textContent = image.naturalWidth + ' × ' + image.naturalHeight + ' px';
+        size.hidden = false;
+      };
+      image.addEventListener('load', showSize, { once: true });
+      showSize();
+    }
     for (const image of root.querySelectorAll('img[data-photo-id]')) {
       loadPhoto(image.dataset.photoId).then(source => {
         if (!image.isConnected || !validPhoto(source)) return;
@@ -313,11 +330,13 @@
         '<button type="submit" class="button primary wide">Prepare the draw</button></form></section>';
     }
     const complete = draw.shown === draw.plan.length;
+    const drawing = pendingDraw === draw;
     return '<section class="card control-card"><div class="card-heading"><div><h2>' +
       (complete ? 'Draw complete' : 'Ready to draw') + '</h2><p>' +
       (complete ? 'Start Fermi to set the opening order.' : 'Reveal the teams one at a time on TV.') + '</p></div></div>' +
       (complete ? button('Start Fermi game', 'estimate-start', { variant: 'primary wide' }) :
-        button('Draw team ' + (draw.shown + 1), 'reap-team', { variant: 'primary wide' })) + '</section>';
+        button((drawing ? 'Drawing team ' : 'Draw team ') + (draw.shown + 1), 'reap-team',
+          { variant: 'primary wide', disabled: drawing })) + '</section>';
   }
 
   function boardPicker(view) {
@@ -539,7 +558,7 @@
   let cueVolume;
   let audioResume;
   let welcomePlayed = false;
-  let welcomeVoices = [];
+  let openingVoices = [];
   const cues = {
     welcome: [
       [0,220,.16,'sine',.08],[.2,440,.1],[.4,523.25,.1],[.6,659.25,.18],
@@ -552,8 +571,17 @@
       [5.6,329.63,.15],[5.8,415.3,.15],[6,493.88,.15],
       [6.2,220,.46,'sine',.07],[6.2,440,.44],[6.2,523.25,.42,'triangle',.045],[6.2,659.25,.42,'triangle',.045]
     ],
-    reaping: [[0,196,.2],[.16,233.08,.2],[.32,293.66,.32]],
-    draw: [[0,110,.09],[.09,127,.08],[.18,115,.08],[.27,135,.08],[.36,147,.08],[.48,245,.16]],
+    reaping: [
+      [0,110,.74,'triangle',.10],[.18,220,.26],[.54,261.63,.34],
+      [.9,110,.66,'triangle',.10],[1.12,293.66,.25],[1.46,261.63,.3],
+      [1.8,87.31,.7,'triangle',.10],[2,220,.24],[2.33,261.63,.26],
+      [2.7,82.41,.65,'triangle',.10],[2.85,207.65,.22],[3.16,329.63,.54]
+    ],
+    reapingRoll: [
+      [0,98,.23,'triangle',.10],[.22,110,.16],[.4,123.47,.14],[.55,130.81,.12],
+      [.68,146.83,.11],[.79,164.81,.12],[.91,196,.14],[.91,293.66,.15,'triangle',.06]
+    ],
+    draw: [[0,392,.2],[.11,523.25,.26],[.11,659.25,.24]],
     fermi: [[0,329.63,.12],[.13,392,.12],[.26,587.33,.24]],
     fermiRoll: [[0,96,.085],[.1,103,.08],[.19,101,.075],[.27,113,.07],[.34,110,.06],[.4,124,.06],[.46,118,.05],[.51,138,.1]],
     jeopardy: [[0,261.63,.15],[.15,392,.15],[.31,523.25,.3],[.31,659.25,.3]],
@@ -566,6 +594,7 @@
     clue: [[0,440,.09],[.08,587.33,.18]],
     correct: [[0,659.25,.13],[.085,830.61,.15],[.18,987.77,.26]],
     incorrect: [[0,246.94,.14],[.11,185,.23]],
+    reveal: [[0,587.33,.16],[.12,739.99,.21],[.12,880,.23,'sine',.055]],
     phonePickup: [[0,587.33,.11],[.11,880,.18]],
     phoneTimeout: [[0,174.61,.23]],
     write: [[0,783.99,.24],[.018,1174.66,.17]],
@@ -587,6 +616,7 @@
     ]
   };
   const gauntletCues = ['flashMemory', 'sameBrain', 'lastWord'];
+  const openingCues = new Set(['welcome', 'reaping', 'reapingRoll']);
 
   function unlockSound() {
     if (muted) return;
@@ -609,6 +639,7 @@
   function playCue(cue) {
     if (muted || !cueVolume) return;
     if (cue === 'welcome' && (!state.welcome || state.reaping)) return;
+    if (cue === 'reaping' && (!state.reaping || state.estimate)) return;
     if (audioContext.state !== 'running') {
       if (cue !== 'tick') audioResume?.then(() => { if (audioContext.state === 'running') playCue(cue); });
       return;
@@ -616,7 +647,8 @@
     const click = cue === 'tick' || cue === 'pass';
     const buzzer = cue === 'pens';
     const start = audioContext.currentTime + .01;
-    if (cue === 'welcome') stopWelcomeCue();
+    const opening = openingCues.has(cue);
+    if (opening) stopOpeningCue();
     cues[cue].forEach(([offset, pitch, duration, voice = 'triangle', level]) => {
       const tone = audioContext.createOscillator();
       const volume = audioContext.createGain();
@@ -630,13 +662,13 @@
       volume.connect(cueVolume);
       tone.start(time);
       tone.stop(time + duration + .01);
-      if (cue === 'welcome') welcomeVoices.push(tone);
+      if (opening) openingVoices.push(tone);
     });
   }
 
-  function stopWelcomeCue() {
-    welcomeVoices.forEach(voice => voice.stop());
-    welcomeVoices = [];
+  function stopOpeningCue() {
+    openingVoices.forEach(voice => voice.stop());
+    openingVoices = [];
   }
 
   function playWelcomeCue(replay = false) {
@@ -652,6 +684,7 @@
   let devGauntlet = null;
   let devSelection = '0:0:0';
   let pendingEstimate;
+  let pendingDraw;
   let lastDeadline;
   let lastSeconds;
 
@@ -709,9 +742,9 @@
     } else if (previous.welcome && !state.welcome) {
       playCue('jeopardy');
     } else if (state.estimate?.purpose === 'opening' && !previous.estimate) {
+      stopOpeningCue();
       playCue('fermi');
     } else if (!previous.reaping && state.reaping) {
-      stopWelcomeCue();
       playCue('reaping');
     } else if (!previous.clue && state.clue) {
       playCue(state.clue.bonus ? 'bonus' : 'clue');
@@ -724,6 +757,7 @@
 
   function undo() {
     if (!history.length) return;
+    stopOpeningCue();
     const callsUsed = state.callsUsed;
     state = upgradeState(history.pop());
     state.callsUsed = callsUsed;
@@ -1007,17 +1041,39 @@
     }
     if (event.target.id !== 'family-form') return;
     event.preventDefault();
+    unlockSound();
     const values = new FormData(event.target);
     const entries = state.active.map(id => ({
       answer: String(values.get('answer-' + id) ?? ''),
       points: values.get('points-' + id) === '' ? NaN : Number(values.get('points-' + id))
     }));
-    change(game => {
+    if (change(game => {
       if (engine.scoreFamily(game, entries)) return true;
       app.querySelector('.family-feedback').textContent = 'Pick points for each team. Use 60 for a valid unlisted answer and zero for a pass or invalid answer. Matching answers need the same score.';
       return false;
-    });
+    })) playCue('reveal');
   });
+
+  function waitForAudio() {
+    return Promise.race([audioResume, new Promise(resolve => setTimeout(resolve, 120))]);
+  }
+
+  async function drawTeam() {
+    const draw = state.reaping;
+    if (!draw?.plan || draw.shown === draw.plan.length || pendingDraw === draw) return;
+    pendingDraw = draw;
+    if (audioResume) await waitForAudio();
+    if (state.reaping === draw && !muted && audioContext?.state === 'running') {
+      render();
+      playCue('reapingRoll');
+      await new Promise(resolve => setTimeout(resolve, 1100));
+    }
+    if (pendingDraw === draw) pendingDraw = null;
+    if (state.reaping === draw && change(engine.revealTeam)) {
+      stopOpeningCue();
+      playCue('draw');
+    }
+  }
 
   async function submitEstimate(form) {
     const estimate = state.estimate;
@@ -1039,7 +1095,7 @@
     submit.disabled = true;
     submit.textContent = 'Revealing…';
     unlockSound();
-    if (audioResume) await Promise.race([audioResume, new Promise(resolve => setTimeout(resolve, 120))]);
+    if (audioResume) await waitForAudio();
     if (state.estimate === estimate && !muted && audioContext?.state === 'running') {
       playCue('fermiRoll');
       await new Promise(resolve => setTimeout(resolve, 650));
@@ -1155,6 +1211,7 @@
 
   function playGauntletCue(action, round) {
     if (action === 'expire') playCue(round.phase === 'answering' ? 'write' : 'pens');
+    if (round.index === 0 && action === 'score') playCue('reveal');
     if (action === 'pass-turn') playCue('pass');
     if (round.index === 1 && action === 'match') playCue('correct');
     if (round.index === 1 && action === 'miss') playCue('incorrect');
@@ -1171,6 +1228,7 @@
   function submitGauntlet(event, preview = false) {
     if (event.target.id !== 'gauntlet-score') return false;
     event.preventDefault();
+    unlockSound();
     const values = new FormData(event.target);
     gauntletAction('score', [0, 1].map(i => Number(values.get('score-' + i))), Date.now(), preview);
     return true;
@@ -1264,7 +1322,7 @@
 
   function photoField(id, row, kind) {
     const label = kind === 'memory' ? 'group' : kind;
-    return '<div class="editor-photo">' + photoMarkup(id, draftPhotos.get(id)) +
+    return '<div class="editor-photo">' + photoMarkup(id, draftPhotos.get(id)) + (id ? '<small hidden></small>' : '') +
       '<label class="field"><span>' + (id ? 'Replace ' : 'Upload ') + label +
       ' photo</span><input type="file" data-photo-row="' + row + '" data-photo-kind="' + kind +
       '" accept="image/jpeg,image/png,image/webp"></label>' +
@@ -1280,8 +1338,18 @@
   async function encodePhoto(file) {
     const bitmap = await createImageBitmap(file);
     try {
+      if (photoTypes.includes(file.type) && file.size <= maxPhotoBytes) {
+        const original = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(file);
+        });
+        if (validPhoto(original)) return original;
+      }
+
       const canvas = document.createElement('canvas');
-      let scale = Math.min(1, 2560 / Math.max(bitmap.width, bitmap.height));
+      let scale = Math.min(1, 4096 / Math.max(bitmap.width, bitmap.height));
       for (let attempt = 0; attempt < 5; attempt++) {
         canvas.width = Math.max(1, Math.round(bitmap.width * scale));
         canvas.height = Math.max(1, Math.round(bitmap.height * scale));
@@ -1290,8 +1358,10 @@
         context.fillRect(0, 0, canvas.width, canvas.height);
         context.imageSmoothingQuality = 'high';
         context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-        const source = canvas.toDataURL('image/jpeg', .92);
-        if (validPhoto(source)) return source;
+        for (const quality of [.95, .9, .84]) {
+          const source = canvas.toDataURL('image/jpeg', quality);
+          if (validPhoto(source)) return source;
+        }
         scale *= .8;
       }
       throw new Error('Photo could not be compressed.');
@@ -1495,7 +1565,7 @@
         write(soundKey, muted);
         target.textContent = muted ? 'Unmute sound' : 'Mute sound';
         if (cueVolume) cueVolume.gain.value = muted ? 0 : 1;
-        if (muted) stopWelcomeCue();
+        if (muted) stopOpeningCue();
         else unlockSound();
         break;
       case 'cut-reveal': change(engine.revealElimination); break;
@@ -1506,7 +1576,7 @@
         break;
       case 'phone-end': change(engine.endCall); break;
       case 'reap-start': change(engine.startReaping); break;
-      case 'reap-team': if (change(engine.revealTeam)) playCue('draw'); break;
+      case 'reap-team': drawTeam(); break;
       case 'estimate-start': change(game => engine.startEstimate(game, window.estimationQuestions)); break;
       case 'estimate-continue': change(game => engine.continueEstimate(game, window.estimationQuestions)); break;
       case 'estimate-cancel': change(game => { game.estimate = null; }); break;
@@ -1539,10 +1609,12 @@
         if (change(game => engine.judge(game, correct))) playCue(correct ? 'correct' : 'incorrect');
         break;
       }
-      case 'reveal-answer': change(game => {
-        if (game.showAnswer) return false;
-        game.showAnswer = true;
-      }); break;
+      case 'reveal-answer':
+        if (change(game => {
+          if (game.showAnswer) return false;
+          game.showAnswer = true;
+        })) playCue('reveal');
+        break;
       case 'present': change(engine.presentPrompt); break;
       case 'next': change(engine.nextPrompt); break;
       case 'load-family-sheet': app.querySelector('[data-family-sheet]').click(); break;
@@ -1666,7 +1738,12 @@
     switch (target.dataset.action) {
       case 'dismiss': modal.close(); break;
       case 'dev-open-tv': openTv(); break;
-      case 'dev-reveal': showDevQuestion(devSelection, target.dataset.id === 'show'); break;
+      case 'dev-reveal': {
+        const reveal = target.dataset.id === 'show';
+        showDevQuestion(devSelection, reveal);
+        if (reveal) playCue('reveal');
+        break;
+      }
       case 'estimate-start':
         modal.close();
         change(game => engine.startEstimate(game, window.estimationQuestions));
@@ -1769,7 +1846,7 @@
       case 'reset-modal': resetModal(); break;
       case 'reset':
         modal.close();
-        stopWelcomeCue();
+        stopOpeningCue();
         welcomePlayed = false;
         change(game => Object.assign(game, upgradeState(engine.newGame(game.content, game.teams.map(team => team.name), game.penalty)), { roster: game.roster ?? null }));
         break;

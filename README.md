@@ -57,7 +57,10 @@ everyone is ready, then continue to the next round.
 The host browser plays jingles for the Reaping, Fermi, both Jeopardy
 boards, Family Krillion and each Gauntlet game. In Jeopardy, opening a
 clue plays a short chime. Bonus tiles have a fanfare before the wager.
-The host's Correct and Incorrect buttons play distinct chimes.
+The host's Correct and Incorrect buttons play distinct chimes. Revealing
+an answer in Jeopardy, Family Krillion or Flash Memory plays its own
+chime. The Reaping opens with a suspense jingle. Each draw has a short
+build before the names appear.
 Phone a Friend, Family Krillion, both
 Flash Memory countdowns and Last Word tick with the displayed seconds.
 Picked up plays a connection chime, and a call that runs out plays a
@@ -77,11 +80,12 @@ for the guessing image and Upload answer photo for the reveal image. When
 the answer appears, the reveal image replaces the guessing image if both
 are supplied. With a single clue image, it stays on screen after the reveal.
 Save setup to store both images in the host browser. Export JSON backs
-up the images and questions together. New uploads keep up to 2560 pixels
-on their longest edge. The TV gives photo clues a larger area, and the
-whole photo stays visible at its original aspect ratio. Previously saved
-images still work. Replace low-resolution uploads with the original files
-to improve their sharpness.
+up the images and questions together. JPG, PNG and WebP originals up to
+12 MiB are saved without resizing or re-encoding. Larger files are
+converted to high-quality JPEGs at up to 4096 pixels on the longest edge.
+The editor shows the saved pixel dimensions under each photo. If an
+existing copy has low dimensions, replace it with the original file and
+save the setup.
 
 ## Category lineup and Dev mode
 
