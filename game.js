@@ -300,30 +300,64 @@
     return true;
   }
 
-  function prepareReaping(game, input, random = Math.random) {
+  const reapingNameKey = name => name.trim().normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ');
+  const reapingPairKey = pair => JSON.stringify(pair.map(reapingNameKey).sort());
+
+  function chooseReapingPlan(female, male, blockedPairs, random) {
+    const blocked = new Set(blockedPairs.map(reapingPairKey));
+    const women = new Set(female);
+    const isMixed = ([first, second]) => women.has(first) !== women.has(second);
+    const best = [];
+    let bestMixed = -1;
+
+    function pairPlayers(remaining, plan, mixed, solo) {
+      if (!remaining.length) {
+        if (mixed < bestMixed) return;
+        if (mixed > bestMixed) {
+          best.length = 0;
+          bestMixed = mixed;
+        }
+        best.push({ plan, solo });
+        return;
+      }
+
+      const [first, ...others] = remaining;
+      if (remaining.length % 2) pairPlayers(others, plan, mixed, [first]);
+      others.forEach((second, i) => {
+        const pair = [first, second];
+        if (blocked.has(reapingPairKey(pair))) return;
+        const rest = others.filter((_, index) => index !== i);
+        pairPlayers(rest, [...plan, pair], mixed + Number(isMixed(pair)), solo);
+      });
+    }
+
+    pairPlayers([...female, ...male], [], 0, []);
+    if (!best.length) return null;
+    const { plan, solo } = best[Math.floor(random() * best.length)];
+
+    function shuffled(teams) {
+      for (let index = teams.length - 1; index > 0; index--) {
+        const swapWith = Math.floor(random() * (index + 1));
+        [teams[index], teams[swapWith]] = [teams[swapWith], teams[index]];
+      }
+      return teams;
+    }
+
+    return [...shuffled(plan.filter(isMixed)), ...shuffled(plan.filter(pair => !isMixed(pair))), ...(solo.length ? [solo] : [])];
+  }
+
+  function prepareReaping(game, input, random = Math.random, blockedPairs = []) {
     if (!game.reaping || game.reaping.plan) return false;
     const female = input.female.map(name => name.trim()).filter(Boolean);
     const male = input.male.map(name => name.trim()).filter(Boolean);
     const players = [...female, ...male];
     if (players.length < 1 || players.length > 8) throw new Error('Enter between 1 and 8 players across the two pools.');
     if (players.some(name => name.length > 32)) throw new Error('Use player names up to 32 characters.');
-    if (new Set(players.map(name => name.toLocaleLowerCase())).size !== players.length) {
+    if (new Set(players.map(reapingNameKey)).size !== players.length) {
       throw new Error('Use distinct player names. Add an initial if two players share a name.');
     }
-    function shuffled(names) {
-      const copy = [...names];
-      for (let index = copy.length - 1; index > 0; index--) {
-        const swapWith = Math.floor(random() * (index + 1));
-        [copy[index], copy[swapWith]] = [copy[swapWith], copy[index]];
-      }
-      return copy;
-    }
-    const women = shuffled(female);
-    const men = shuffled(male);
-    const plan = [];
-    while (women.length && men.length) plan.push([women.pop(), men.pop()]);
-    const remaining = women.length ? women : men;
-    while (remaining.length) plan.push(remaining.splice(0, 2));
+    const plan = chooseReapingPlan(female, male, blockedPairs, random);
+    if (!plan) throw new Error('Could not prepare a draw for these players. Check the player pools and try again.');
     game.roster = { female, male };
     game.reaping.plan = plan;
     return true;

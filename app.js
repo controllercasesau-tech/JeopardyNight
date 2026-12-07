@@ -4,6 +4,7 @@
   const presenter = new URLSearchParams(location.search).get('view') === 'tv';
   const hostKey = 'games-night.host.v1';
   const displayKey = 'games-night.display.v1';
+  const reapingRulesKey = 'games-night.reaping-rules.v1';
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(displayKey) : null;
   const colors = ['#5c4be8', '#ed725a', '#15a489', '#d59228'];
   const shortNames = ['Jeopardy I', 'Jeopardy II', 'Family Krillion', 'The Gauntlet'];
@@ -557,6 +558,8 @@
   let audioContext;
   let cueVolume;
   let audioResume;
+  let phoneBuffer;
+  let phoneMusic;
   let welcomePlayed = false;
   let openingVoices = [];
   const cues = {
@@ -617,6 +620,7 @@
   };
   const gauntletCues = ['flashMemory', 'sameBrain', 'lastWord'];
   const openingCues = new Set(['welcome', 'reaping', 'reapingRoll']);
+  const phoneLoopSeconds = 6;
 
   function unlockSound() {
     if (muted) return;
@@ -671,6 +675,59 @@
     openingVoices = [];
   }
 
+  function makePhoneLoop() {
+    const sampleRate = audioContext.sampleRate;
+    const buffer = audioContext.createBuffer(1, phoneLoopSeconds * sampleRate, sampleRate);
+    const samples = buffer.getChannelData(0);
+    const melody = [
+      [0,220,.56,.021],[.55,329.63,.36,.023],[1.05,261.63,.32,.023],
+      [1.5,220,.62,.021],[2.12,293.66,.33,.023],[2.6,261.63,.32,.022],
+      [3,196,.58,.021],[3.55,293.66,.36,.023],[4.05,246.94,.32,.022],
+      [4.5,196,.63,.021],[5.06,261.63,.36,.023],[5.55,207.65,.4,.022]
+    ];
+    for (const [offset, pitch, duration, level] of melody) {
+      const start = Math.round(offset * sampleRate);
+      const stop = Math.min(samples.length, start + Math.round(duration * sampleRate));
+      for (let i = start; i < stop; i++) {
+        const time = (i - start) / sampleRate;
+        const envelope = Math.min(1, time / .015, (stop - i) / (sampleRate * .18));
+        const phase = 2 * Math.PI * pitch * time;
+        samples[i] += level * envelope * (.85 * Math.sin(phase) + .15 * Math.sin(phase * 2));
+      }
+    }
+    return buffer;
+  }
+
+  function stopPhoneMusic() {
+    if (!phoneMusic) return;
+    phoneMusic.source.stop();
+    phoneMusic = null;
+  }
+
+  function syncPhoneMusic(phone, now) {
+    if (!phone || phone.ends <= now || muted || audioContext?.state !== 'running') {
+      stopPhoneMusic();
+      return;
+    }
+    if (phoneMusic?.deadline === phone.ends) return;
+    stopPhoneMusic();
+
+    phoneBuffer ??= makePhoneLoop();
+    const source = audioContext.createBufferSource();
+    source.buffer = phoneBuffer;
+    source.loop = true;
+    source.connect(cueVolume);
+    const start = audioContext.currentTime;
+    const seconds = (phone.ends - now) / 1000;
+    source.start(start, Math.max(0, 60 - seconds) % phoneLoopSeconds);
+    source.stop(start + seconds);
+    phoneMusic = { source, deadline: phone.ends };
+    source.onended = () => {
+      if (phoneMusic?.source === source) phoneMusic = null;
+      source.disconnect();
+    };
+  }
+
   function playWelcomeCue(replay = false) {
     if (muted || !state.welcome || state.reaping || (welcomePlayed && !replay)) return;
     welcomePlayed = true;
@@ -691,6 +748,7 @@
   onFamilyTimeUp = () => { if (!devPreview) playCue('pens'); };
   onCountdown = now => {
     const phone = devPreview ? null : state.phone;
+    syncPhoneMusic(phone, now);
     const deadline = devPreview ? devGauntlet?.gauntletPlay.deadline :
       phone?.ends ?? state.gauntletPlay?.deadline ?? state.familyDeadline;
     const seconds = deadline == null ? 0 : secondsLeft(deadline, now);
@@ -1028,7 +1086,8 @@
       const values = new FormData(event.target);
       const pools = Object.fromEntries(['female','male'].map(pool => [pool, String(values.get(pool) ?? '').split(/\r?\n/u)]));
       try {
-        change(game => engine.prepareReaping(game, pools));
+        const blockedPairs = read(reapingRulesKey, []);
+        change(game => engine.prepareReaping(game, pools, Math.random, blockedPairs));
       } catch (failure) {
         app.querySelector('#reaping-error').textContent = failure.message;
       }
@@ -1565,7 +1624,10 @@
         write(soundKey, muted);
         target.textContent = muted ? 'Unmute sound' : 'Mute sound';
         if (cueVolume) cueVolume.gain.value = muted ? 0 : 1;
-        if (muted) stopOpeningCue();
+        if (muted) {
+          stopOpeningCue();
+          stopPhoneMusic();
+        }
         else unlockSound();
         break;
       case 'cut-reveal': change(engine.revealElimination); break;
@@ -1674,6 +1736,18 @@
     if (event.target.dataset.field !== 'import-file' || !event.target.files[0]) return;
     try {
       const data = JSON.parse(await event.target.files[0].text());
+      if (data?.type === 'games-night-reaping-rules') {
+        const pairs = data.blockedPairs;
+        if (!Array.isArray(pairs) || pairs.some(pair => !Array.isArray(pair) || pair.length !== 2 ||
+            pair.some(name => typeof name !== 'string' || !name.trim() || name.trim().length > 32))) {
+          throw new Error('Invalid draw settings file.');
+        }
+        if (!write(reapingRulesKey, pairs)) throw new Error('Could not save the import in this browser.');
+        modal.close();
+        message = 'Import saved in this browser.';
+        render();
+        return;
+      }
       draft = engine.normalizeContent(data);
       draftPhotos.clear();
       for (const id of photoIds(draft)) {

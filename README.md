@@ -61,10 +61,11 @@ The host's Correct and Incorrect buttons play distinct chimes. Revealing
 an answer in Jeopardy, Family Krillion or Flash Memory plays its own
 chime. The Reaping opens with a suspense jingle. Each draw has a short
 build before the names appear.
-Phone a Friend, Family Krillion, both
-Flash Memory countdowns and Last Word tick with the displayed seconds.
-Picked up plays a connection chime, and a call that runs out plays a
-low tone. A bell signals when to start writing in Flash Memory, and
+Phone a Friend plays repeating suspense music under its once-per-second
+tick for the full 60-second countdown. Both stop on pickup, hang-up or
+timeout. Picked up plays a connection chime, and a call that runs out
+plays a low tone. Family Krillion, both Flash Memory countdowns and
+Last Word tick with the displayed seconds. A bell signals when to start writing in Flash Memory, and
 Accept & pass clicks when the next Last Word turn begins. With sound
 on, a short drumroll leads into the Fermi benchmark reveal.
 The elimination reveal plays a rising phrase for the advancing teams
