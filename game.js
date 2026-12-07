@@ -5,6 +5,7 @@
   const clone = value => JSON.parse(JSON.stringify(value));
   const value = (round, row) => (round + 1) * (row + 1) * 100;
   const gauntletNames = ['Flash Memory', 'Same Brain', 'Last Word'];
+  const sameBrainAttempts = 3;
   const photoId = value => typeof value === 'string' && /^[a-f0-9-]{36}$/u.test(value) ? value : null;
 
   function upgradeGauntletChallenges(config) {
@@ -38,6 +39,28 @@
     delete round.deadline;
   }
 
+  function scoreSameBrain(round, action, team, now) {
+    const clockEnded = round.phase === 'expired';
+    if (action === 'finish-prompt' && clockEnded) {
+      round.phase = 'review';
+      return true;
+    }
+    if (!['match', 'miss'].includes(action) || ![0, 1].includes(team) ||
+        round.matched[team] || round.attempts[team] >= sameBrainAttempts ||
+        (clockEnded ? action !== 'match' : now >= round.deadline)) return false;
+
+    round.attempts[team] += 1;
+    if (action === 'match') {
+      round.matched[team] = true;
+      round.points[team] += 1;
+    }
+    if (round.matched.every((matched, i) => matched || round.attempts[i] === sameBrainAttempts)) {
+      round.phase = 'review';
+      delete round.deadline;
+    }
+    return true;
+  }
+
   function playGauntlet(game, action, input, now = Date.now()) {
     const round = game.gauntletPlay;
     if (game.stage !== 3 || !round || game.estimate) return false;
@@ -49,6 +72,7 @@
         Object.assign(round, { phase: 'viewing', deadline: now + 12000 });
       } else {
         round.phase = 'play';
+        if (index === 1) Object.assign(round, { attempts: [0, 0], matched: [false, false], deadline: now + 30000 });
         if (index === 2) Object.assign(round, { turn: step % 2, rotation: 0, deadline: now + 5000 });
       }
       return true;
@@ -73,12 +97,7 @@
       round.phase = 'review';
       return true;
     }
-    if (index === 1 && action === 'match' && phase === 'play') {
-      if (!Array.isArray(input) || input.length !== 2 || input.some(match => typeof match !== 'boolean')) return false;
-      round.points = round.points.map((score, team) => score + Number(input[team]));
-      round.phase = 'review';
-      return true;
-    }
+    if (index === 1 && ['play', 'expired'].includes(phase)) return scoreSameBrain(round, action, input, now);
     if (index === 2 && ['play', 'expired'].includes(phase)) {
       if (action === 'pass-turn') {
         Object.assign(round, { turn: 1 - turn, rotation: round.rotation + 1, phase: 'play', deadline: now + 5000 });
@@ -114,7 +133,11 @@
         round.questions = phase === 'review' ? item.questions : item.questions.map(([prompt]) => [prompt]);
       }
     }
-    if (index === 1 && ['play', 'review'].includes(phase)) round.prompt = config.sameBrain[step];
+    if (index === 1 && phase !== 'ready' && phase !== 'complete') {
+      round.prompt = config.sameBrain[step];
+      round.attempts = game.gauntletPlay.attempts;
+      round.matched = game.gauntletPlay.matched;
+    }
     if (index === 2 && phase !== 'ready') {
       round.prompt = config.lastWord[step];
       round.speaker = Math.floor(game.gauntletPlay.rotation / 2) % 2 + 1;
@@ -325,10 +348,10 @@
     return (game.stage === 1 && game.active.length > 3) || (game.stage === 2 && game.active.length > 2);
   }
 
-  function stageReady(game) {
+  function stageReady(game, skipFamily = false) {
     return game.stage < 4 && !game.clue && !game.phone && !game.welcome && !game.elimination &&
       (game.stage !== 3 || !game.gauntletPlay || gauntletComplete(game)) &&
-      (game.stage !== 2 || (game.current === game.content.family.length - 1 && Boolean(game.familyEntries)));
+      (game.stage !== 2 || skipFamily || (game.current === game.content.family.length - 1 && Boolean(game.familyEntries)));
   }
 
   function gauntletComplete(game) {
@@ -427,8 +450,12 @@
     return false;
   }
 
-  function advance(game, chosen) {
-    if (!stageReady(game) || game.estimate) return false;
+  function skipFamily(game, chosen) {
+    return game.stage === 2 && advance(game, chosen, true);
+  }
+
+  function advance(game, chosen, skipFamily = false) {
+    if (!stageReady(game, skipFamily) || game.estimate) return false;
     const eliminating = hasElimination(game);
     if ((eliminating || game.stage === 3) && !game.active.includes(chosen)) return false;
     if (game.stage > 0) {
@@ -615,8 +642,8 @@
   }
 
   const api = { startReaping, prepareReaping, revealTeam, hasElimination, bonusFor, wager, startCall, endCall, startEstimate, revealEstimate, continueEstimate,
-    cutoffTeams, requestAdvance, revealElimination, continueElimination, presentPrompt, endFamilyTimer, familyRemaining, titles, stages, clone, value, newGame, selectClue, closeClue, selectTeam, judge, scoreFamily, familyPointOptions, answerKey, parseAnswerSheet, nextPrompt, ranks, advance, audience, normalizeContent,
-    gauntletNames, upgradeGauntletChallenges, newGauntlet, playGauntlet, gauntletComplete };
+    cutoffTeams, requestAdvance, revealElimination, continueElimination, presentPrompt, endFamilyTimer, familyRemaining, titles, stages, clone, value, newGame, selectClue, closeClue, selectTeam, judge, scoreFamily, familyPointOptions, answerKey, parseAnswerSheet, nextPrompt, ranks, advance, skipFamily, audience, normalizeContent,
+    gauntletNames, sameBrainAttempts, upgradeGauntletChallenges, newGauntlet, playGauntlet, gauntletComplete };
   if (typeof module !== 'undefined') module.exports = api;
   else window.Games = api;
 })();

@@ -53,7 +53,7 @@
     return '<section class="phone-card" role="status"><div class="ring"><span aria-hidden="true">☎</span></div>' +
       '<p class="eyebrow">Phone a Friend</p><h2>' + safe(phone.name) + '</h2><strong class="phone-timer" data-deadline="' +
       phone.ends + '">1:00</strong><p class="phone-status">Waiting for them to pick up…</p>' +
-      (host ? '<div class="phone-buttons">' + button('Picked up', 'phone-end', { variant: 'primary' }) + button('End call', 'phone-end') + '</div>' : '') +
+      (host ? '<div class="phone-buttons">' + button('Picked up', 'phone-pickup', { variant: 'primary' }) + button('End call', 'phone-end') + '</div>' : '') +
       '</section>';
   }
 
@@ -211,9 +211,16 @@
 
   const gauntletRules = [
     'Study the photo for 12 seconds. When it disappears, write your team’s answers in 30 seconds.',
-    'Write one answer each in secret. Reveal together. Your team scores a match if both answers mean the same thing.',
+    'Each team has 30 seconds and up to three attempts. Write privately and reveal together with your partner. A match scores one point.',
     'Alternate teams and speakers. You have five seconds to give a valid answer nobody has used.'
   ];
+
+  function sameBrainStatus(round, team) {
+    if (round.matched[team]) return 'Matched';
+    const attempts = round.attempts[team];
+    if (attempts === engine.sameBrainAttempts) return 'No match';
+    return round.phase === 'expired' ? 'Time’s up' : 'Attempt ' + (attempts + 1) + ' of ' + engine.sameBrainAttempts;
+  }
 
   function gauntletScreen(round, teams) {
     const { index, phase } = round;
@@ -236,7 +243,10 @@
         phase === 'scoring' ? '<p>Pens down</p>' : phase === 'review' ? '<p>Answers</p>' : '<p>Write one set of answers per team</p>') +
         photo + questions + (phase === 'review' ? tally : '');
     } else if (index === 1) {
-      body = '<h3>' + safe(round.prompt) + '</h3>' + (phase === 'review' ? tally : '<p>Write privately, then reveal together.</p>');
+      body = '<h3>' + safe(round.prompt) + '</h3>' + (phase === 'review' ? tally :
+        (phase === 'expired' ? '<p>Pens down</p>' : '') + '<div class="gauntlet-tally">' +
+        teams.map((team, i) => '<span ' + tone(team.id) + '>' + safe(team.name) + '<b>' +
+          sameBrainStatus(round, i) + '</b></span>').join('') + '</div>');
     } else {
       body = '<h3>' + safe(round.prompt) + '</h3>' + (phase === 'review' ? '<p>' + name(round.heatWinner) + ' wins the heat</p>' + tally :
         '<p>' + name(round.team) + ' · Player ' + round.speaker + (phase === 'expired' ? ' · Time' : '') + '</p>');
@@ -466,6 +476,9 @@
       // Saved five-game finals numbered Same Brain and Last Word as 3 and 4.
       game.gauntletPlay = round.index > 2 ? { ...round, index: round.index - 2 } : engine.newGauntlet(1);
     }
+    const challenge = game.gauntletPlay;
+    // An in-progress prompt from the untimed version starts again with a clock.
+    if (challenge?.index === 1 && challenge.phase === 'play' && challenge.deadline == null) challenge.phase = 'ready';
     game.content.gauntletChallenges = engine.upgradeGauntletChallenges(challenges);
     if (game.stage === 3 && game.active.length === 2 && !game.presented && !game.current && !game.estimate &&
         game.active.every(id => game.scores[id] === 0)) {
@@ -525,10 +538,24 @@
   let audioContext;
   let cueVolume;
   let audioResume;
+  let welcomePlayed = false;
+  let welcomeVoices = [];
   const cues = {
+    welcome: [
+      [0,220,.16,'sine',.08],[.2,440,.1],[.4,523.25,.1],[.6,659.25,.18],
+      [.8,220,.16,'sine',.08],[1,587.33,.1],[1.2,523.25,.1],[1.4,440,.18],
+      [1.6,196,.16,'sine',.08],[1.8,493.88,.1],[2,587.33,.1],[2.2,783.99,.18],
+      [2.4,196,.16,'sine',.08],[2.6,659.25,.1],[2.8,587.33,.1],[3,493.88,.18],
+      [3.2,174.61,.16,'sine',.08],[3.4,440,.1],[3.6,523.25,.1],[3.8,698.46,.18],
+      [4,174.61,.16,'sine',.08],[4.2,659.25,.1],[4.4,523.25,.1],[4.6,440,.18],
+      [4.8,164.81,.16,'sine',.08],[5,415.3,.1],[5.2,493.88,.1],[5.4,659.25,.16],
+      [5.6,329.63,.15],[5.8,415.3,.15],[6,493.88,.15],
+      [6.2,220,.46,'sine',.07],[6.2,440,.44],[6.2,523.25,.42,'triangle',.045],[6.2,659.25,.42,'triangle',.045]
+    ],
     reaping: [[0,196,.2],[.16,233.08,.2],[.32,293.66,.32]],
     draw: [[0,110,.09],[.09,127,.08],[.18,115,.08],[.27,135,.08],[.36,147,.08],[.48,245,.16]],
     fermi: [[0,329.63,.12],[.13,392,.12],[.26,587.33,.24]],
+    fermiRoll: [[0,96,.085],[.1,103,.08],[.19,101,.075],[.27,113,.07],[.34,110,.06],[.4,124,.06],[.46,118,.05],[.51,138,.1]],
     jeopardy: [[0,261.63,.15],[.15,392,.15],[.31,523.25,.3],[.31,659.25,.3]],
     jeopardyTwo: [[0,293.66,.13],[.14,440,.13],[.28,587.33,.14],[.42,739.99,.3]],
     family: [[0,293.66,.12],[.11,369.99,.12],[.23,440,.17],[.43,587.33,.31]],
@@ -536,10 +563,28 @@
     sameBrain: [[0,392,.16],[.19,392,.16],[.38,523.25,.28],[.38,659.25,.28]],
     lastWord: [[0,220,.1],[.1,293.66,.11],[.21,392,.12],[.33,440,.27]],
     bonus: [[0,523.25,.15],[.09,659.25,.19],[.19,783.99,.22],[.31,1046.50,.38],[.31,1318.51,.29]],
+    clue: [[0,440,.09],[.08,587.33,.18]],
+    correct: [[0,659.25,.13],[.085,830.61,.15],[.18,987.77,.26]],
+    incorrect: [[0,246.94,.14],[.11,185,.23]],
+    phonePickup: [[0,587.33,.11],[.11,880,.18]],
+    phoneTimeout: [[0,174.61,.23]],
+    write: [[0,783.99,.24],[.018,1174.66,.17]],
+    pass: [[0,660,.035]],
     tick: [[0,1150,.034]],
     pens: [[0,147,.22],[.23,110,.16]],
     cutoff: [[0,329.63,.15],[.13,392,.14],[.27,523.25,.32],[.68,293.66,.17],[.84,246.94,.17],[1,196,.31]],
-    winner: [[0,261.63,.15],[.14,329.63,.15],[.28,392,.17],[.47,523.25,.32],[.47,659.25,.32]]
+    winnerBuild: [
+      [0,130.81,.68,'sine',.075],[.08,261.63,.22],[.38,392,.25],[.72,523.25,.29],
+      [.9,146.83,.72,'sine',.065],[1,349.23,.23],[1.28,440,.23],[1.58,587.33,.25],
+      [1.8,196,.76,'sine',.065],[1.86,392,.16],[2.05,493.88,.16],[2.24,587.33,.16],[2.42,783.99,.23]
+    ],
+    winner: [
+      [0,130.81,.95,'sine',.085],[0,261.63,.75,'triangle',.047],[0,523.25,.55],
+      [0,659.25,.61,'triangle',.047],[0,1046.5,.55,'triangle',.044],
+      [.53,783.99,.29],[.85,880,.34],[1.2,987.77,.33],[1.56,1046.5,.38],[1.9,783.99,.19],
+      [2.1,1046.5,1.12],[2.1,659.25,1.2,'triangle',.045],
+      [2.1,523.25,1.25,'triangle',.04],[2.1,130.81,1.25,'sine',.068]
+    ]
   };
   const gauntletCues = ['flashMemory', 'sameBrain', 'lastWord'];
 
@@ -563,27 +608,41 @@
 
   function playCue(cue) {
     if (muted || !cueVolume) return;
+    if (cue === 'welcome' && (!state.welcome || state.reaping)) return;
     if (audioContext.state !== 'running') {
       if (cue !== 'tick') audioResume?.then(() => { if (audioContext.state === 'running') playCue(cue); });
       return;
     }
-    const click = cue === 'tick';
+    const click = cue === 'tick' || cue === 'pass';
     const buzzer = cue === 'pens';
     const start = audioContext.currentTime + .01;
-    cues[cue].forEach(([offset, pitch, duration]) => {
+    if (cue === 'welcome') stopWelcomeCue();
+    cues[cue].forEach(([offset, pitch, duration, voice = 'triangle', level]) => {
       const tone = audioContext.createOscillator();
       const volume = audioContext.createGain();
       const time = start + offset;
-      tone.type = buzzer ? 'square' : 'triangle';
+      tone.type = buzzer ? 'square' : voice;
       tone.frequency.value = pitch;
       volume.gain.setValueAtTime(0, time);
-      volume.gain.linearRampToValueAtTime(click ? .023 : buzzer ? .045 : .075, time + (click ? .002 : .012));
+      volume.gain.linearRampToValueAtTime(level ?? (click ? .023 : buzzer ? .045 : .075), time + (click ? .002 : .012));
       volume.gain.exponentialRampToValueAtTime(.001, time + duration);
       tone.connect(volume);
       volume.connect(cueVolume);
       tone.start(time);
       tone.stop(time + duration + .01);
+      if (cue === 'welcome') welcomeVoices.push(tone);
     });
+  }
+
+  function stopWelcomeCue() {
+    welcomeVoices.forEach(voice => voice.stop());
+    welcomeVoices = [];
+  }
+
+  function playWelcomeCue(replay = false) {
+    if (muted || !state.welcome || state.reaping || (welcomePlayed && !replay)) return;
+    welcomePlayed = true;
+    playCue('welcome');
   }
 
   const modal = document.createElement('dialog');
@@ -592,15 +651,20 @@
   let devPreview = null;
   let devGauntlet = null;
   let devSelection = '0:0:0';
+  let pendingEstimate;
   let lastDeadline;
   let lastSeconds;
 
   onFamilyTimeUp = () => { if (!devPreview) playCue('pens'); };
   onCountdown = now => {
+    const phone = devPreview ? null : state.phone;
     const deadline = devPreview ? devGauntlet?.gauntletPlay.deadline :
-      state.phone?.ends ?? state.gauntletPlay?.deadline ?? state.familyDeadline;
+      phone?.ends ?? state.gauntletPlay?.deadline ?? state.familyDeadline;
     const seconds = deadline == null ? 0 : secondsLeft(deadline, now);
-    if (deadline === lastDeadline && seconds < lastSeconds && seconds > 0) playCue('tick');
+    if (deadline === lastDeadline && seconds < lastSeconds) {
+      if (seconds > 0) playCue('tick');
+      else if (phone) playCue('phoneTimeout');
+    }
     lastDeadline = deadline;
     lastSeconds = seconds;
   };
@@ -636,6 +700,7 @@
     if (previous.stage !== 4 && state.stage === 4 && audioContext && !muted) {
       const result = state.results.at(-1);
       const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (!reducedMotion) playCue('winnerBuild');
       setTimeout(() => { if (state.results.at(-1) === result) playCue('winner'); }, reducedMotion ? 0 : 2700);
     } else if (state.gauntletPlay && state.gauntletPlay.index !== previous.gauntletPlay?.index) {
       playCue(gauntletCues[state.gauntletPlay.index]);
@@ -646,9 +711,12 @@
     } else if (state.estimate?.purpose === 'opening' && !previous.estimate) {
       playCue('fermi');
     } else if (!previous.reaping && state.reaping) {
+      stopWelcomeCue();
       playCue('reaping');
-    } else if (!previous.clue && state.clue?.bonus) {
-      playCue('bonus');
+    } else if (!previous.clue && state.clue) {
+      playCue(state.clue.bonus ? 'bonus' : 'clue');
+    } else if (previous.clue?.bonus && previous.clue.wager === undefined && state.clue?.wager !== undefined) {
+      playCue('clue');
     } else if (!previous.elimination?.revealed && state.elimination?.revealed) {
       playCue('cutoff');
     }
@@ -800,7 +868,8 @@
     if (view.reaping) return reapingScreen(view.reaping);
     if (view.welcome) {
       return welcomeScreen([], true) + '<div class="welcome-actions">' +
-        button('Start team reaping', 'reap-start', { variant: 'primary' }) + '</div>';
+        button('Start team reaping', 'reap-start', { variant: 'primary' }) +
+        button('Play welcome jingle', 'welcome-jingle', { variant: 'quiet' }) + '</div>';
     }
     if (stage < 2) {
       if (view.bonusPending) return '<div class="prompt-preview"><p class="eyebrow">Bonus clue</p><h3>Set a team’s wager before revealing the clue.</h3></div>';
@@ -933,17 +1002,7 @@
     }
     if (event.target.id === 'estimate-form') {
       event.preventDefault();
-      const values = new FormData(event.target);
-      const guesses = state.estimate?.teams.map(id => {
-        const raw = String(values.get('guess-' + id) ?? '').trim();
-        return raw ? Number(raw) : NaN;
-      });
-      if (!guesses) return;
-      change(game => {
-        if (engine.revealEstimate(game, guesses)) return true;
-        app.querySelector('#estimate-error').textContent = 'Enter a whole number for every team.';
-        return false;
-      });
+      submitEstimate(event.target);
       return;
     }
     if (event.target.id !== 'family-form') return;
@@ -960,8 +1019,38 @@
     });
   });
 
+  async function submitEstimate(form) {
+    const estimate = state.estimate;
+    if (!estimate || estimate.result || pendingEstimate === estimate) return;
+    const values = new FormData(form);
+    const guesses = estimate.teams.map(id => {
+      const raw = String(values.get('guess-' + id) ?? '').trim();
+      return raw ? Number(raw) : NaN;
+    });
+    const error = app.querySelector('#estimate-error');
+    if (guesses.some(guess => !Number.isSafeInteger(guess) || guess < 0)) {
+      error.textContent = 'Enter a whole number for every team.';
+      return;
+    }
+
+    error.textContent = '';
+    pendingEstimate = estimate;
+    const submit = form.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    submit.textContent = 'Revealing…';
+    unlockSound();
+    if (audioResume) await Promise.race([audioResume, new Promise(resolve => setTimeout(resolve, 120))]);
+    if (state.estimate === estimate && !muted && audioContext?.state === 'running') {
+      playCue('fermiRoll');
+      await new Promise(resolve => setTimeout(resolve, 650));
+    }
+    if (pendingEstimate === estimate) pendingEstimate = null;
+    if (state.estimate === estimate) change(game => engine.revealEstimate(game, guesses));
+  }
+
   function estimateControls() {
     const estimate = state.estimate;
+    const pending = pendingEstimate === estimate;
     const next = estimate.result?.deciding.length > 1 ? 'Ask another question' :
       estimate.purpose === 'opening' ? 'Confirm order & open Jeopardy' : estimate.purpose === 'elimination' ? 'Show round standings' : 'Confirm result';
     return '<section class="card control-card"><div class="card-heading"><div><h2>Estimation round</h2><p>' +
@@ -971,18 +1060,19 @@
           '<label class="field"><span>' + safe(state.teams[id].name) + '</span><input name="guess-' + id +
           '" type="number" min="0" max="9007199254740991" step="1" required></label>'
         ).join('') + '</div><p id="estimate-error" class="family-feedback" role="alert"></p>' +
-        '<button type="submit" class="button primary wide">Reveal benchmark &amp; guesses</button></form>') +
+        '<button type="submit" class="button primary wide"' + (pending ? ' disabled>Revealing…' : '>Reveal benchmark &amp; guesses') + '</button></form>') +
       button('Cancel estimate', 'estimate-cancel', { variant: 'quiet wide' }) + '</section>';
   }
 
   function gauntletControls(game, view, preview = false) {
-    const { index, step, phase, ready, team } = view.gauntlet;
+    const round = view.gauntlet;
+    const { index, step, phase, ready, team } = round;
     const names = view.teams.map(item => safe(item.name));
     const config = game.content.gauntletChallenges;
     const next = (label, action, variant = 'primary wide') => button(label, 'gauntlet-' + action, { variant });
     let controls;
     if (phase === 'ready') {
-      const start = ['Show photo · 12s', 'Show prompt', 'Start heat · 5s'][index];
+      const start = ['Show photo · 12s', 'Show prompt · 30s', 'Start heat · 5s'][index];
       controls = index === 0 && !ready ? '<p>Upload a photo and write three questions and answers for Photo ' + (step + 1) + '.</p>' +
         next('Edit Flash Memory', 'setup') : next(start, 'start');
     } else if (phase === 'complete') {
@@ -998,9 +1088,15 @@
           [0, 1, 2, 3].map(score => '<option>' + score + '</option>').join('') + '</select></label>').join('') +
         '<button class="button primary wide">Score &amp; reveal photo</button></form>';
     } else if (index === 1) {
-      controls = '<form id="gauntlet-match" class="gauntlet-form"><p>Tick each team whose players gave matching answers.</p>' +
-        names.map((name, i) => '<label class="check"><input type="checkbox" name="match-' + i + '"> ' + name + ' matched</label>').join('') +
-        '<button class="button primary wide">Score matches</button></form>';
+      const expired = phase === 'expired';
+      controls = '<div class="gauntlet-form">' +
+        (expired ? '<p>Score any matches made before the buzzer.</p>' : '<p>Record each team’s attempts as they reveal their answers.</p>') +
+        names.map((name, i) => {
+          const finished = round.matched[i] || round.attempts[i] === engine.sameBrainAttempts;
+          return '<div><strong>' + name + '</strong><p>' + sameBrainStatus(round, i) + '</p>' +
+            (finished ? '' : '<div class="judging">' + button('Match', 'gauntlet-match', { id: i, variant: 'correct' }) +
+              (expired ? '' : button('Miss', 'gauntlet-miss', { id: i, variant: 'incorrect' })) + '</div>') + '</div>';
+        }).join('') + (expired ? next('Finish prompt', 'finish-prompt') : '') + '</div>';
     } else if (index === 2) {
       const other = view.teams.find(item => item.id !== team);
       controls = '<p>' + (phase === 'expired' ? 'Time is up. Make the call for the last answer.' : 'Pass the turn as soon as you hear a valid answer.') + '</p>' +
@@ -1039,22 +1135,29 @@
       if (action === 'replay') devGauntlet.gauntletPlay = engine.newGauntlet(devGauntlet.gauntletPlay.index);
       else if (!engine.playGauntlet(devGauntlet, action, input, now)) return;
       renderDevGauntlet();
-      const { index, step, phase } = devGauntlet.gauntletPlay;
+      const { index, step } = devGauntlet.gauntletPlay;
       if (action === 'start' && step === 0) playCue(gauntletCues[index]);
-      if (action === 'expire' && phase !== 'answering') playCue('pens');
+      playGauntletCue(action, devGauntlet.gauntletPlay);
       return;
     }
     if (action === 'finish') {
       const finalists = engine.cutoffTeams(state);
       if (finalists.length === 1) change(game => engine.requestAdvance(game, finalists[0]));
-    } else if (action === 'expire') {
+      return;
+    }
+    if (action === 'expire') {
       if (!engine.playGauntlet(state, action, input, now)) return;
       persist();
       render();
-      if (!devPreview && state.gauntletPlay.phase !== 'answering') playCue('pens');
-    } else {
-      change(game => engine.playGauntlet(game, action, input, now));
-    }
+    } else if (!change(game => engine.playGauntlet(game, action, input, now))) return;
+    if (!devPreview) playGauntletCue(action, state.gauntletPlay);
+  }
+
+  function playGauntletCue(action, round) {
+    if (action === 'expire') playCue(round.phase === 'answering' ? 'write' : 'pens');
+    if (action === 'pass-turn') playCue('pass');
+    if (round.index === 1 && action === 'match') playCue('correct');
+    if (round.index === 1 && action === 'miss') playCue('incorrect');
   }
 
   onGauntletTimeUp = now => {
@@ -1066,13 +1169,10 @@
   };
 
   function submitGauntlet(event, preview = false) {
-    const id = event.target.id;
-    if (!['gauntlet-score', 'gauntlet-match'].includes(id)) return false;
+    if (event.target.id !== 'gauntlet-score') return false;
     event.preventDefault();
     const values = new FormData(event.target);
-    const [action, input] = id === 'gauntlet-score' ? ['score', [0, 1].map(i => Number(values.get('score-' + i)))] :
-      ['match', [0, 1].map(i => values.has('match-' + i))];
-    gauntletAction(action, input, Date.now(), preview);
+    gauntletAction('score', [0, 1].map(i => Number(values.get('score-' + i))), Date.now(), preview);
     return true;
   }
 
@@ -1103,6 +1203,7 @@
 
   function render() {
     const stage = state.stage;
+    const skipFamily = stage === 2 && (state.current !== state.content.family.length - 1 || !state.familyEntries);
     const view = engine.audience(state);
     const title = view.welcome ? 'Welcome' : view.reaping ? 'The Reaping' : view.elimination ? 'Elimination' : view.estimate ? 'Fermi game' : engine.titles[stage] ?? 'Games Night';
     app.innerHTML = '<header class="topbar"><div class="top-inner"><div class="brand"><span class="brand-mark">G</span><div><strong>Games Night</strong>' +
@@ -1130,7 +1231,8 @@
       (stage < 2 && !view.welcome && !view.reaping && !view.estimate && !view.elimination ? button('Phone a Friend', 'phone-modal', { variant: 'quiet' }) : '') +
       button(logos.undo + ' Undo', 'undo', { variant: 'quiet', disabled: !history.length }) +
       (stage === 4 ? button('New game', 'reset-modal', { variant: 'primary' }) : stage === 3 && state.gauntletPlay ? '' :
-        button(actionLabels[stage], 'advance-modal', { variant: 'footer-next', disabled: Boolean(state.clue || state.estimate || state.welcome || state.elimination) || (stage === 2 && (state.current !== state.content.family.length - 1 || !state.familyEntries)) })) +
+        button(skipFamily ? 'Skip Family Krillion' : actionLabels[stage], skipFamily ? 'skip-family' : 'advance-modal',
+          { variant: 'footer-next', disabled: Boolean(state.clue || state.estimate || state.welcome || state.elimination) })) +
       '</div></footer></main>' + (state.phone ? '<div class="phone-overlay">' + phoneCard(engine.audience(state).phone, true) + '</div>' : '');
     if (state.phone) app.querySelectorAll('.topbar, .host-layout').forEach(item => { item.inert = true; });
     hydratePhotos(app);
@@ -1301,32 +1403,35 @@
     if (element) element.textContent = text;
   }
 
-  function advanceModal() {
+  function advanceModal(skipFamily = false) {
     const stage = state.stage;
+    if (skipFamily && stage !== 2) return;
     const ranks = engine.ranks(state);
     const eligible = stage === 3 ? ranks : [...ranks].reverse();
     const choosing = engine.hasElimination(state) || stage === 3;
-    const tied = engine.cutoffTeams(state);
+    const tied = skipFamily ? [] : engine.cutoffTeams(state);
     const tie = tied.length > 1;
     const remaining = stage < 2 ? 25 - state.used.length : (stage === 2 ? state.content.family.length : state.content.gauntlet.length) -
-      state.current - Number(state.presented);
-    const warning = remaining > 0 ? '<p>' + remaining + ' ' + (stage < 2 ? 'clues' : 'questions') + ' still to play.</p>' : '';
+      state.current - Number(stage === 2 ? Boolean(state.familyEntries) : state.presented);
+    const warning = remaining > 0 ? '<p>' + remaining + ' ' + (stage < 2 ? 'clues' : remaining === 1 ? 'question' : 'questions') +
+      (skipFamily ? ' will be skipped.</p>' : ' still to play.</p>') : '';
     const description = [
       'Scores carry into round two.',
       choosing ? 'Choose the team to eliminate. The other teams start Family Krillion on zero.' : 'Everyone advances to Family Krillion and starts on zero.',
       choosing ? 'Choose the team to eliminate. The other teams start the Gauntlet on zero.' : 'Everyone advances to the Gauntlet and starts on zero.',
       'Choose the Games Night champion.'
     ][stage];
-    showModal(actionLabels[stage], '<form id="advance-form" class="modal-body"><p>' + description + '</p>' + warning +
+    showModal(skipFamily ? 'Skip Family Krillion?' : actionLabels[stage],
+      '<form id="' + (skipFamily ? 'skip-family-form' : 'advance-form') + '" class="modal-body"><p>' + description + '</p>' + warning +
       (choosing ? (tie ? '<p class="tie-note">Tied at the cutoff · ' + safe(tied.map(id => state.teams[id].name).join(', ')) +
         '</p>' + button('Play closest-to-the-number tiebreaker', 'estimate-start', { variant: 'primary' }) :
         '') +
         '<div class="radio-list">' + eligible.map((id, index) =>
-          '<label ' + tone(id) + '><input type="radio" required name="team" value="' + id + '"' + (!tie && index === 0 ? ' checked' : '') +
+          '<label ' + tone(id) + '><input type="radio" required name="team" value="' + id + '"' + (!skipFamily && !tie && index === 0 ? ' checked' : '') +
           '><span>' + safe(state.teams[id].name) + '</span><strong>' + number(state.scores[id]) + ' ' + pointsLabel(stage) + '</strong></label>'
         ).join('') + '</div>' : '') +
       '<div class="modal-footer">' + button('Keep playing', 'dismiss', { variant: 'quiet' }) +
-      '<button class="button primary" type="submit">Confirm</button></div></form>');
+      '<button class="button primary" type="submit">' + (skipFamily ? 'Go to the Gauntlet' : 'Confirm') + '</button></div></form>');
   }
 
   function resetModal() {
@@ -1390,11 +1495,15 @@
         write(soundKey, muted);
         target.textContent = muted ? 'Unmute sound' : 'Mute sound';
         if (cueVolume) cueVolume.gain.value = muted ? 0 : 1;
-        if (!muted) unlockSound();
+        if (muted) stopWelcomeCue();
+        else unlockSound();
         break;
       case 'cut-reveal': change(engine.revealElimination); break;
       case 'cut-continue': change(engine.continueElimination); break;
       case 'phone-modal': phoneModal(); break;
+      case 'phone-pickup':
+        if (state.phone?.ends > Date.now() && change(engine.endCall)) playCue('phonePickup');
+        break;
       case 'phone-end': change(engine.endCall); break;
       case 'reap-start': change(engine.startReaping); break;
       case 'reap-team': if (change(engine.revealTeam)) playCue('draw'); break;
@@ -1409,7 +1518,8 @@
         break;
       case 'wager-modal': wagerModal(); break;
       case 'dev-mode': devModal(); break;
-      case 'open-tv': openTv(); render(); break;
+      case 'welcome-jingle': playWelcomeCue(true); break;
+      case 'open-tv': openTv(); playWelcomeCue(); render(); break;
       case 'setup':
         if (state.clue || state.presented || (state.stage === 3 && state.gauntletPlay && !['ready', 'complete'].includes(state.gauntletPlay.phase))) {
           showModal('Setup & questions', '<div class="modal-body"><p>Finish the current clue or question before changing the setup.</p>' +
@@ -1423,8 +1533,12 @@
       }
       case 'close-clue': change(engine.closeClue); break;
       case 'team': change(game => engine.selectTeam(game, id)); break;
-      case 'correct': change(game => engine.judge(game, true)); break;
-      case 'incorrect': change(game => engine.judge(game, false)); break;
+      case 'correct':
+      case 'incorrect': {
+        const correct = target.dataset.action === 'correct';
+        if (change(game => engine.judge(game, correct))) playCue(correct ? 'correct' : 'incorrect');
+        break;
+      }
       case 'reveal-answer': change(game => {
         if (game.showAnswer) return false;
         game.showAnswer = true;
@@ -1433,6 +1547,7 @@
       case 'next': change(engine.nextPrompt); break;
       case 'load-family-sheet': app.querySelector('[data-family-sheet]').click(); break;
       case 'undo': undo(); break;
+      case 'skip-family': advanceModal(true); break;
       case 'advance-modal': advanceModal(); break;
       case 'rename-modal': renameModal(); break;
       case 'score-modal': scoreModal(); break;
@@ -1525,9 +1640,10 @@
       return;
     }
     modal.close();
-    if (event.target.id === 'advance-form') {
+    if (['advance-form', 'skip-family-form'].includes(event.target.id)) {
       const team = values.get('team');
-      change(game => engine.requestAdvance(game, team === null ? null : Number(team)));
+      const advance = event.target.id === 'skip-family-form' ? engine.skipFamily : engine.requestAdvance;
+      change(game => advance(game, team === null ? null : Number(team)));
     }
     if (event.target.id === 'wager-form') {
       change(game => engine.wager(game, Number(values.get('team')), Number(values.get('wager'))));
@@ -1653,6 +1769,8 @@
       case 'reset-modal': resetModal(); break;
       case 'reset':
         modal.close();
+        stopWelcomeCue();
+        welcomePlayed = false;
         change(game => Object.assign(game, upgradeState(engine.newGame(game.content, game.teams.map(team => team.name), game.penalty)), { roster: game.roster ?? null }));
         break;
     }

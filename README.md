@@ -37,6 +37,10 @@ topic, open Setup & questions → Family Krillion and clear Use built-in
 answer bank. Upload a scored answer sheet or enter valid unlisted answers
 for 60 points.
 
+To get to the Gauntlet early, click **Skip Family Krillion** in the host
+footer and confirm. If three teams are left, choose one to drop out.
+Undo restores the Family Krillion question and score state.
+
 ## Board control, eliminations and sound
 
 The Fermi winner picks the first Jeopardy clue. Each correct answer gives
@@ -51,13 +55,22 @@ the cutoff to show the standings on TV. Click Reveal who advances when
 everyone is ready, then continue to the next round.
 
 The host browser plays jingles for the Reaping, Fermi, both Jeopardy
-boards, Family Krillion and each Gauntlet game. A bonus clue plays a
-chime when it first comes up. Phone a Friend, Family Krillion, both
+boards, Family Krillion and each Gauntlet game. In Jeopardy, opening a
+clue plays a short chime. Bonus tiles have a fanfare before the wager.
+The host's Correct and Incorrect buttons play distinct chimes.
+Phone a Friend, Family Krillion, both
 Flash Memory countdowns and Last Word tick with the displayed seconds.
+Picked up plays a connection chime, and a call that runs out plays a
+low tone. A bell signals when to start writing in Flash Memory, and
+Accept & pass clicks when the next Last Word turn begins. With sound
+on, a short drumroll leads into the Fermi benchmark reveal.
 The elimination reveal plays a rising phrase for the advancing teams
 and a descending phrase for the departing team. The host's Mute sound
 button controls every effect, and audio follows the laptop's selected
-output.
+output. The first **Open TV display** click on the welcome screen plays
+the welcome jingle. Use **Play welcome jingle** to replay it. The finale
+fanfare builds over the leaderboard and celebrates the champion reveal.
+Same Brain ticks during play and uses the answer chimes for each attempt.
 
 Photo clues: For a Jeopardy or Gauntlet question, use Upload clue photo
 for the guessing image and Upload answer photo for the reveal image. When
@@ -91,8 +104,11 @@ photo uploads can load into this release.
 1. **Flash Memory.** Show three photos for 12 seconds each. After a photo hides,
    both teams have 30 seconds to write answers to three questions. Enter each
    team's number correct, then reveal the answers and photo. Highest total wins.
-2. **Same Brain.** Each player writes privately, then all reveal together.
-   Tick each team whose answers matched. Use the spare fourth prompt if the
+2. **Same Brain.** Each prompt has one shared 30-second countdown and up to
+   three attempts per team. Partners write privately and reveal together.
+   Use **Match** or **Miss** for each team as they reveal. A match locks in
+   one point for that team. At the buzzer, confirm any matches made before
+   time ran out and finish the prompt. Use the spare fourth prompt if the
    first three end level. A solo finalist can choose a stand-in for this game.
 3. **Last Word.** Teams alternate speakers. Click **Accept & pass** to hand
    over and reset the five-second clock. An invalid answer, a repeat or a
