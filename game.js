@@ -302,9 +302,10 @@
 
   const reapingNameKey = name => name.trim().normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ');
   const reapingPairKey = pair => JSON.stringify(pair.map(reapingNameKey).sort());
+  const blockedReapingPairs = new Set([['Tom', 'Rio'], ['Tom', 'Stephanie'], ['Rio', 'Stephanie']].map(reapingPairKey));
+  const isBlockedPair = pair => blockedReapingPairs.has(reapingPairKey(pair));
 
-  function chooseReapingPlan(female, male, blockedPairs, random) {
-    const blocked = new Set(blockedPairs.map(reapingPairKey));
+  function chooseReapingPlan(female, male, random) {
     const women = new Set(female);
     const isMixed = ([first, second]) => women.has(first) !== women.has(second);
     const best = [];
@@ -325,7 +326,7 @@
       if (remaining.length % 2) pairPlayers(others, plan, mixed, [first]);
       others.forEach((second, i) => {
         const pair = [first, second];
-        if (blocked.has(reapingPairKey(pair))) return;
+        if (isBlockedPair(pair)) return;
         const rest = others.filter((_, index) => index !== i);
         pairPlayers(rest, [...plan, pair], mixed + Number(isMixed(pair)), solo);
       });
@@ -346,7 +347,7 @@
     return [...shuffled(plan.filter(isMixed)), ...shuffled(plan.filter(pair => !isMixed(pair))), ...(solo.length ? [solo] : [])];
   }
 
-  function prepareReaping(game, input, random = Math.random, blockedPairs = []) {
+  function prepareReaping(game, input, random = Math.random) {
     if (!game.reaping || game.reaping.plan) return false;
     const female = input.female.map(name => name.trim()).filter(Boolean);
     const male = input.male.map(name => name.trim()).filter(Boolean);
@@ -356,16 +357,27 @@
     if (new Set(players.map(reapingNameKey)).size !== players.length) {
       throw new Error('Use distinct player names. Add an initial if two players share a name.');
     }
-    const plan = chooseReapingPlan(female, male, blockedPairs, random);
+    const plan = chooseReapingPlan(female, male, random);
     if (!plan) throw new Error('Could not prepare a draw for these players. Check the player pools and try again.');
     game.roster = { female, male };
     game.reaping.plan = plan;
     return true;
   }
 
-  function revealTeam(game) {
+  function revealTeam(game, random = Math.random) {
     const draw = game.reaping;
     if (!draw?.plan || draw.shown >= draw.plan.length) return false;
+    const pending = draw.plan.slice(draw.shown);
+    if (pending.some(isBlockedPair)) {
+      const remaining = new Set(pending.flat());
+      const revised = game.roster && chooseReapingPlan(
+        game.roster.female.filter(name => remaining.has(name)),
+        game.roster.male.filter(name => remaining.has(name)),
+        random
+      );
+      if (!revised) throw new Error('Start a fresh draw to continue.');
+      draw.plan = [...draw.plan.slice(0, draw.shown), ...revised];
+    }
     draw.shown += 1;
     if (draw.shown === draw.plan.length) {
       game.teams = draw.plan.map((members, id) => {

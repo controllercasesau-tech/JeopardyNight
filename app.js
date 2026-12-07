@@ -4,7 +4,6 @@
   const presenter = new URLSearchParams(location.search).get('view') === 'tv';
   const hostKey = 'games-night.host.v1';
   const displayKey = 'games-night.display.v1';
-  const reapingRulesKey = 'games-night.reaping-rules.v1';
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(displayKey) : null;
   const colors = ['#5c4be8', '#ed725a', '#15a489', '#d59228'];
   const shortNames = ['Jeopardy I', 'Jeopardy II', 'Family Krillion', 'The Gauntlet'];
@@ -1086,8 +1085,7 @@
       const values = new FormData(event.target);
       const pools = Object.fromEntries(['female','male'].map(pool => [pool, String(values.get(pool) ?? '').split(/\r?\n/u)]));
       try {
-        const blockedPairs = read(reapingRulesKey, []);
-        change(game => engine.prepareReaping(game, pools, Math.random, blockedPairs));
+        change(game => engine.prepareReaping(game, pools));
       } catch (failure) {
         app.querySelector('#reaping-error').textContent = failure.message;
       }
@@ -1128,9 +1126,13 @@
       await new Promise(resolve => setTimeout(resolve, 1100));
     }
     if (pendingDraw === draw) pendingDraw = null;
-    if (state.reaping === draw && change(engine.revealTeam)) {
-      stopOpeningCue();
-      playCue('draw');
+    if (state.reaping !== draw) return;
+    stopOpeningCue();
+    try {
+      if (change(engine.revealTeam)) playCue('draw');
+    } catch (failure) {
+      message = failure.message;
+      render();
     }
   }
 
@@ -1736,18 +1738,6 @@
     if (event.target.dataset.field !== 'import-file' || !event.target.files[0]) return;
     try {
       const data = JSON.parse(await event.target.files[0].text());
-      if (data?.type === 'games-night-reaping-rules') {
-        const pairs = data.blockedPairs;
-        if (!Array.isArray(pairs) || pairs.some(pair => !Array.isArray(pair) || pair.length !== 2 ||
-            pair.some(name => typeof name !== 'string' || !name.trim() || name.trim().length > 32))) {
-          throw new Error('Invalid draw settings file.');
-        }
-        if (!write(reapingRulesKey, pairs)) throw new Error('Could not save the import in this browser.');
-        modal.close();
-        message = 'Import saved in this browser.';
-        render();
-        return;
-      }
       draft = engine.normalizeContent(data);
       draftPhotos.clear();
       for (const id of photoIds(draft)) {
