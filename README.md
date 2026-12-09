@@ -61,9 +61,9 @@ The host's Correct and Incorrect buttons play distinct chimes. Revealing
 an answer in Jeopardy, Family Krillion or Flash Memory plays its own
 chime. The Reaping opens with a suspense jingle. Each draw has a short
 build before the names appear.
-Phone a Friend plays repeating suspense music under its once-per-second
-tick for the full 60-second countdown. Both stop on pickup, hang-up or
-timeout. Picked up plays a connection chime, and a call that runs out
+Phone a Friend plays a 60-second suspense track with the countdown
+ticks mixed in. The music builds as the timer runs down. It stops on
+pickup, hang-up or timeout. Picked up plays a connection chime, and a call that runs out
 plays a low tone. Family Krillion, both Flash Memory countdowns and
 Last Word tick with the displayed seconds. A bell signals when to start writing in Flash Memory, and
 Accept & pass clicks when the next Last Word turn begins. With sound
@@ -73,7 +73,9 @@ and a descending phrase for the departing team. The host's Mute sound
 button controls every effect, and audio follows the laptop's selected
 output. The first **Open TV display** click on the welcome screen plays
 the welcome jingle. Use **Play welcome jingle** to replay it. The finale
-fanfare builds over the leaderboard and celebrates the champion reveal.
+fanfare builds on the Winners screen. Use the Awards controls to reveal
+each remaining placing on TV with its jingle and prize caption. After the
+last placing, choose Show final standings to display the full leaderboard.
 Same Brain ticks during play and uses the answer chimes for each attempt.
 
 Photo clues: For a Jeopardy or Gauntlet question, use Upload clue photo

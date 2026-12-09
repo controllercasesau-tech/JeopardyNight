@@ -8,6 +8,12 @@
   const colors = ['#5c4be8', '#ed725a', '#15a489', '#d59228'];
   const shortNames = ['Jeopardy I', 'Jeopardy II', 'Family Krillion', 'The Gauntlet'];
   const actionLabels = ['Start round 2', 'Finish Jeopardy', 'Finish Family Krillion', 'Finish the Gauntlet'];
+  const awards = [
+    { title: 'Winners!', caption: 'Prize Time!', cue: 'winner' },
+    { title: '2nd Place!', caption: 'Prize Time!', cue: 'runnerUp' },
+    { title: '3rd Place!', caption: 'Consolation prize time!', cue: 'consolation' },
+    { title: '4th Place!', caption: 'Loser consequence ceremony to commence...', cue: 'lastPlace' }
+  ];
   const logos = {
     tv: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>',
     edit: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m15 6 3 3M5 19l4-.8L20 7a2 2 0 0 0-3-3L6 15l-1 4Z"/></svg>',
@@ -274,6 +280,21 @@
       '</h2></div>' + body + clock + '</section>';
   }
 
+  function awardScreen(view) {
+    const index = view.awardIndex ?? 0;
+    const team = view.placements?.[index];
+    const award = awards[index];
+    if (!team || !award) return summary(view, true);
+
+    const members = team.members?.length ? team.members.join(' & ') : team.name;
+    const teamLabel = team.name === members ? '' : '<p class="award-team">' + safe(team.name) + '</p>';
+    return '<section class="welcome-screen award-screen award-' + (index + 1) + '">' +
+      '<div class="welcome-rings" aria-hidden="true"><i></i><i></i><i></i></div>' +
+      '<div class="award-content"><h2>' + award.title + '</h2>' + teamLabel +
+      '<strong class="award-names">' + safe(members) + '</strong>' +
+      '<p class="award-caption">' + award.caption + '</p></div></section>';
+  }
+
   function summary(view, animate = false) {
     const { results, winner, placements = [] } = view;
     const places = ['1st', '2nd', '3rd', '4th'];
@@ -425,7 +446,7 @@
       if (stage === 0 && view.board && !view.board.used.length && !view.question && !view.bonusPending && !view.openingTeam) {
         view = { ...view, welcome: true };
       }
-      const signature = stage === 4 ? JSON.stringify(['finale', view.placements ?? [view.winner]]) :
+      const signature = stage === 4 ? JSON.stringify(['finale', view.awardIndex, view.placements ?? [view.winner]]) :
         view.welcome ? JSON.stringify(['welcome']) : view.reaping ? JSON.stringify(['reaping', view.reaping]) :
         view.elimination ? JSON.stringify(['elimination', view.elimination]) : undefined;
       if (signature && signature === screenSignature) return;
@@ -433,7 +454,7 @@
       const subtitle = view.welcome || view.reaping || view.estimate || view.elimination ? '' : stage < 2 ? 'Round ' + (stage + 1) : view.total ? 'Question ' + view.position + ' of ' + view.total : '';
       let body;
       if (stage === 4) {
-        body = summary(view, true);
+        body = awardScreen(view);
       } else if (view.phone) {
         body = phoneCard(view.phone, false);
       } else if (view.elimination) {
@@ -561,6 +582,7 @@
   let phoneMusic;
   let welcomePlayed = false;
   let openingVoices = [];
+  let awardVoices = [];
   const cues = {
     welcome: [
       [0,220,.16,'sine',.08],[.2,440,.1],[.4,523.25,.1],[.6,659.25,.18],
@@ -604,6 +626,9 @@
     tick: [[0,1150,.034]],
     pens: [[0,147,.22],[.23,110,.16]],
     cutoff: [[0,329.63,.15],[.13,392,.14],[.27,523.25,.32],[.68,293.66,.17],[.84,246.94,.17],[1,196,.31]],
+    runnerUp: [[0,392,.16],[.18,523.25,.16],[.36,659.25,.20],[.61,783.99,.5],[.61,523.25,.43,'sine']],
+    consolation: [[0,392,.19],[.2,349.23,.17],[.4,293.66,.18],[.63,196,.26,'sine'],[.86,523.25,.24]],
+    lastPlace: [[0,349.23,.32],[.35,311.13,.33],[.72,261.63,.38],[1.15,174.61,.66,'sine'],[1.15,207.65,.64,'sine',.04]],
     winnerBuild: [
       [0,130.81,.68,'sine',.075],[.08,261.63,.22],[.38,392,.25],[.72,523.25,.29],
       [.9,146.83,.72,'sine',.065],[1,349.23,.23],[1.28,440,.23],[1.58,587.33,.25],
@@ -619,6 +644,7 @@
   };
   const gauntletCues = ['flashMemory', 'sameBrain', 'lastWord'];
   const openingCues = new Set(['welcome', 'reaping', 'reapingRoll']);
+  const awardCues = new Set(['winnerBuild', ...awards.map(award => award.cue)]);
   const phoneTrackSeconds = 60;
 
   function unlockSound() {
@@ -666,12 +692,35 @@
       tone.start(time);
       tone.stop(time + duration + .01);
       if (opening) openingVoices.push(tone);
+      if (awardCues.has(cue)) awardVoices.push(tone);
     });
   }
 
   function stopOpeningCue() {
     openingVoices.forEach(voice => voice.stop());
     openingVoices = [];
+  }
+
+  function stopAwardCue() {
+    awardVoices.forEach(voice => voice.stop());
+    awardVoices = [];
+  }
+
+  function playAwardCue() {
+    const index = state.awardIndex ?? 0;
+    const result = state.results.at(-1);
+    const stillShowing = () => state.stage === 4 && (state.awardIndex ?? 0) === index && state.results.at(-1) === result;
+    if (muted || !awards[index]) return;
+    if (audioContext?.state !== 'running') {
+      audioResume?.then(() => { if (stillShowing() && audioContext.state === 'running') playAwardCue(); });
+      return;
+    }
+    if (index !== 0 || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      playCue(awards[index].cue);
+      return;
+    }
+    playCue('winnerBuild');
+    setTimeout(() => { if (stillShowing()) playCue('winner'); }, 2700);
   }
 
   function makePhoneSoundtrack() {
@@ -782,6 +831,7 @@
 
   function broadcast() {
     const view = devPreview ? { preview: devPreview } : engine.audience(state);
+    if (view.stage === 4) view.awardIndex = state.awardIndex ?? 0;
     write(displayKey, view);
     channel?.postMessage({ type: 'display', view });
   }
@@ -798,6 +848,7 @@
   function change(update) {
     const previous = engine.clone(state);
     if (update(state) === false) return;
+    if (previous.stage !== 4 && state.stage === 4) state.awardIndex = 0;
     history.push(previous);
     if (history.length > 20) history.shift();
     message = '';
@@ -808,11 +859,8 @@
   }
 
   function playTransitionCue(previous) {
-    if (previous.stage !== 4 && state.stage === 4 && audioContext && !muted) {
-      const result = state.results.at(-1);
-      const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      if (!reducedMotion) playCue('winnerBuild');
-      setTimeout(() => { if (state.results.at(-1) === result) playCue('winner'); }, reducedMotion ? 0 : 2700);
+    if (previous.stage !== 4 && state.stage === 4) {
+      playAwardCue();
     } else if (state.gauntletPlay && state.gauntletPlay.index !== previous.gauntletPlay?.index) {
       playCue(gauntletCues[state.gauntletPlay.index]);
     } else if (state.stage > previous.stage && state.stage < 4) {
@@ -836,6 +884,7 @@
   function undo() {
     if (!history.length) return;
     stopOpeningCue();
+    stopAwardCue();
     const callsUsed = state.callsUsed;
     state = upgradeState(history.pop());
     state.callsUsed = callsUsed;
@@ -1216,7 +1265,7 @@
     } else if (phase === 'complete') {
       controls = preview ? next('Replay this game', 'replay') : !engine.gauntletComplete(game) ? next('Next game', 'next') :
         (engine.cutoffTeams(game).length > 1 ? button('Play Fermi tiebreaker', 'estimate-start', { variant: 'primary wide' }) :
-          next('Reveal final leaderboard', 'finish'));
+          next('Start awards', 'finish'));
     } else if (phase === 'review') {
       controls = next('Continue', 'continue');
     } else if (index === 0 && phase === 'scoring') {
@@ -1317,6 +1366,13 @@
   }
 
   function hostControls(view) {
+    if (state.stage === 4) {
+      const next = (state.awardIndex ?? 0) + 1;
+      if (next > view.placements.length) return '';
+      const label = next < view.placements.length ? 'Reveal ' + awards[next].title.replace('!', '').toLowerCase() : 'Show final standings';
+      return '<section class="card control-card"><div class="card-heading"><h2>Awards</h2></div>' +
+        button(label, 'award-next', { variant: 'primary wide' }) + '</section>';
+    }
     if (state.elimination) {
       const revealed = state.elimination.revealed;
       return '<section class="card control-card"><div class="card-heading"><div><h2>' +
@@ -1650,6 +1706,7 @@
         if (muted) {
           stopOpeningCue();
           stopPhoneMusic();
+          stopAwardCue();
         }
         else unlockSound();
         break;
@@ -1704,6 +1761,15 @@
       case 'next': change(engine.nextPrompt); break;
       case 'load-family-sheet': app.querySelector('[data-family-sheet]').click(); break;
       case 'undo': undo(); break;
+      case 'award-next': {
+        if (state.stage !== 4 || (state.awardIndex ?? 0) >= engine.audience(state).placements.length) break;
+        stopAwardCue();
+        state.awardIndex = (state.awardIndex ?? 0) + 1;
+        persist();
+        render();
+        playAwardCue();
+        break;
+      }
       case 'skip-family': advanceModal(true); break;
       case 'advance-modal': advanceModal(); break;
       case 'rename-modal': renameModal(); break;
@@ -1932,6 +1998,7 @@
       case 'reset':
         modal.close();
         stopOpeningCue();
+        stopAwardCue();
         welcomePlayed = false;
         change(game => Object.assign(game, upgradeState(engine.newGame(game.content, game.teams.map(team => team.name), game.penalty)), { roster: game.roster ?? null }));
         break;

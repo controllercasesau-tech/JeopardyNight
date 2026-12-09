@@ -378,6 +378,26 @@ dialog::backdrop { background: #17142b9c; }
 .welcome-rings i { position: absolute; top: 47%; left: 50%; width: min(76vw, 74rem); aspect-ratio: 1; border: 1px solid #d0a3ff5e; border-radius: 50%; transform: translate(-50%, -50%); animation: welcome-ring 3.8s ease-out infinite; }
 .welcome-rings i:nth-child(2) { animation-delay: 1.15s; }
 .welcome-rings i:nth-child(3) { animation-delay: 2.3s; }
+.tv-layout .award-screen {
+  min-height: 100%; align-content: center; gap: 0; color: #fff;
+  background: radial-gradient(ellipse at 50% 32%, var(--award-glow), #1d1738 74%);
+}
+.award-1 { --award-glow: #6b428a; --award-accent: #ffe18a; --award-delay: 2.7s; }
+.award-2 { --award-glow: #3f518c; --award-accent: #dceaff; }
+.award-3 { --award-glow: #743d76; --award-accent: #ffc28b; }
+.award-4 { --award-glow: #504366; --award-accent: #eedafa; }
+.award-content { width: min(100%, 68rem); display: grid; justify-items: center; gap: clamp(.5rem, 2.2dvh, 1.5rem); }
+.award-screen .award-content h2 {
+  color: var(--award-accent); font-size: clamp(2.4rem, min(8vw, 12dvh), 8rem);
+  animation: welcome-rise .45s ease-out both;
+}
+.award-names { font-size: clamp(1.8rem, min(5.4vw, 8dvh), 5rem); line-height: 1.08; overflow-wrap: anywhere; }
+.award-team { font-size: clamp(.9rem, 2.4dvh, 1.5rem); overflow-wrap: anywhere; }
+.award-caption { color: var(--award-accent); font-size: clamp(1rem, min(3.2vw, 4.8dvh), 2.65rem); font-weight: 800; text-wrap: balance; }
+.award-names, .award-team, .award-caption { animation: welcome-rise .5s ease-out var(--award-delay, .16s) both; }
+@media (prefers-reduced-motion: reduce) {
+  .award-screen .award-content > * { animation: none; }
+}
 .welcome-screen .welcome-teams { max-width: min(100%, 64rem); }
 .welcome-teams article { animation: welcome-rise .45s ease-out var(--team-in) both; }
 .welcome-screen > p { animation: welcome-rise .4s ease-out .48s both; }
