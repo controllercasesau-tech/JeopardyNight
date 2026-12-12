@@ -631,6 +631,21 @@
       [.68,146.83,.11],[.79,164.81,.12],[.91,196,.14],[.91,293.66,.15,'triangle',.06]
     ],
     draw: [[0,392,.2],[.11,523.25,.26],[.11,659.25,.24]],
+    prizeWinner: [
+      [0,130.81,.65,'sine',.09],[0,523.25,.2],[.22,659.25,.18],[.44,783.99,.22],
+      [.71,1046.5,.34],[1.12,783.99,.16],[1.29,1046.5,.18],
+      [1.5,261.63,.88,'sine',.09],[1.5,523.25,.84],[1.5,659.25,.83],
+      [1.5,1046.5,.86],[1.66,1567.98,.5,'sine',.034]
+    ],
+    prizeSecond: [
+      [0,392,.17],[.19,493.88,.17],[.38,587.33,.24],
+      [.66,196,.53,'sine',.065],[.66,493.88,.48],[.66,783.99,.52]
+    ],
+    prizeThird: [[0,659.25,.16,'sine'],[.17,523.25,.14,'sine'],[.34,783.99,.28,'sine']],
+    prizeFourth: [
+      [0,98,.36,'sine',.095],[.18,196,.22],[.45,207.65,.28],
+      [.81,103.83,.58,'sine',.09],[.81,277.18,.46,'sine',.05]
+    ],
     fermi: [[0,329.63,.12],[.13,392,.12],[.26,587.33,.24]],
     fermiRoll: [[0,96,.085],[.1,103,.08],[.19,101,.075],[.27,113,.07],[.34,110,.06],[.4,124,.06],[.46,118,.05],[.51,138,.1]],
     jeopardy: [[0,261.63,.15],[.15,392,.15],[.31,523.25,.3],[.31,659.25,.3]],
@@ -669,7 +684,8 @@
     ]
   };
   const gauntletCues = ['flashMemory', 'sameBrain', 'lastWord'];
-  const openingCues = new Set(['welcome', 'reaping', 'reapingRoll']);
+  const prizeCues = ['prizeWinner', 'prizeSecond', 'prizeThird', 'prizeFourth'];
+  const openingCues = new Set(['welcome', 'reaping', 'reapingRoll', ...prizeCues]);
   const awardCues = new Set(['winnerBuild', ...awards.map(award => award.cue)]);
   const phoneTrackSeconds = 60;
 
@@ -695,6 +711,7 @@
     if (muted || !cueVolume) return;
     if (cue === 'welcome' && (!state.welcome || state.reaping)) return;
     if (cue === 'reaping' && (!state.reaping || state.estimate)) return;
+    if (prizeCues.includes(cue) && (state.estimate || cue !== prizeCues[state.reaping?.prizeIndex])) return;
     if (audioContext.state !== 'running') {
       if (cue !== 'tick') audioResume?.then(() => { if (audioContext.state === 'running') playCue(cue); });
       return;
@@ -898,6 +915,8 @@
       playCue('fermi');
     } else if (!previous.reaping && state.reaping) {
       playCue('reaping');
+    } else if (state.reaping?.prizeIndex !== previous.reaping?.prizeIndex && state.reaping?.prizeIndex != null) {
+      playCue(prizeCues[state.reaping.prizeIndex]);
     } else if (state.categoryIntro > (previous.categoryIntro ?? 0)) {
       playCue('category');
     } else if (!previous.clue && state.clue) {
