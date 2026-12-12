@@ -384,6 +384,14 @@
       '<h2>' + safe(prize.prize) + '</h2></div></section>';
   }
 
+  function lineupScreen({ steps }) {
+    const items = steps.map(({ title, detail }, index) =>
+      '<li' + (index === steps.length - 1 ? ' class="lineup-new"' : '') + '><strong>' + safe(title) +
+      '</strong><span>' + safe(detail) + '</span></li>').join('');
+    return '<section class="welcome-screen lineup-screen"><div class="welcome-rings" aria-hidden="true"><i></i><i></i><i></i></div>' +
+      '<h2>Tonight’s Lineup</h2><ol class="lineup-steps">' + items + '</ol></section>';
+  }
+
   function eliminationScreen(view) {
     const { round, next, scores, eliminated } = view.elimination;
     const revealed = eliminated != null;
@@ -466,6 +474,7 @@
         view = { ...view, welcome: true };
       }
       const signature = stage === 4 ? JSON.stringify(['finale', view.awardIndex, view.placements ?? [view.winner]]) :
+        view.lineup ? JSON.stringify(['lineup', view.lineup]) :
         view.prizeIntro ? JSON.stringify(['prize-intro', view.prizeIntro]) :
         view.categoryIntro ? JSON.stringify(['category-intro', stage, view.categoryIntro, view.teams]) :
         view.welcome ? JSON.stringify(['welcome']) : view.reaping ? JSON.stringify(['reaping', view.reaping]) :
@@ -482,6 +491,8 @@
         body = eliminationScreen(view);
       } else if (view.estimate) {
         body = estimateScreen(view);
+      } else if (view.lineup) {
+        body = lineupScreen(view.lineup);
       } else if (view.prizeIntro) {
         body = prizeIntroScreen(view.prizeIntro);
       } else if (view.reaping) {
@@ -507,7 +518,7 @@
         body = '<section class="tv-wait"><h2>Get ready</h2><p>Question ' + view.position + ' of ' + view.total + '</p></section>';
       }
 
-      if (view.welcome) {
+      if (view.welcome || view.lineup) {
         frame.innerHTML = '<div class="tv-body tv-opening">' + body + '</div>';
         return;
       }
@@ -711,7 +722,7 @@
     if (muted || !cueVolume) return;
     if (cue === 'welcome' && (!state.welcome || state.reaping)) return;
     if (cue === 'reaping' && (!state.reaping || state.estimate)) return;
-    if (prizeCues.includes(cue) && (state.estimate || cue !== prizeCues[state.reaping?.prizeIndex])) return;
+    if (prizeCues.includes(cue) && (state.estimate || state.reaping?.lineupStep != null || cue !== prizeCues[state.reaping?.prizeIndex])) return;
     if (audioContext.state !== 'running') {
       if (cue !== 'tick') audioResume?.then(() => { if (audioContext.state === 'running') playCue(cue); });
       return;
@@ -917,6 +928,8 @@
       playCue('reaping');
     } else if (state.reaping?.prizeIndex !== previous.reaping?.prizeIndex && state.reaping?.prizeIndex != null) {
       playCue(prizeCues[state.reaping.prizeIndex]);
+    } else if (state.reaping?.lineupStep === 0 && previous.reaping?.lineupStep == null) {
+      stopOpeningCue();
     } else if (state.categoryIntro > (previous.categoryIntro ?? 0)) {
       playCue('category');
     } else if (!previous.clue && state.clue) {
@@ -1072,6 +1085,7 @@
     if (stage === 4) return summary(view);
     if (view.elimination) return eliminationScreen(view);
     if (view.estimate) return estimateScreen(view);
+    if (view.lineup) return lineupScreen(view.lineup);
     if (view.prizeIntro) return prizeIntroScreen(view.prizeIntro);
     if (view.gauntlet) return gauntletScreen(view.gauntlet, view.teams);
     if (view.reaping) return reapingScreen(view.reaping);
@@ -1415,10 +1429,16 @@
   }
 
   function hostControls(view) {
+    if (view.lineup) {
+      const { steps, complete } = view.lineup;
+      return '<section class="card control-card"><div class="card-heading"><h2>Lineup reveal</h2></div>' +
+        (complete ? button('Start Fermi game', 'estimate-start', { variant: 'primary wide' }) :
+          button(steps.length ? 'Reveal next step' : 'Reveal first step', 'lineup-next', { variant: 'primary wide' })) + '</section>';
+    }
     if (view.prizeIntro) {
       const { complete } = view.prizeIntro;
       return '<section class="card control-card"><div class="card-heading"><h2>Prize introductions</h2></div>' +
-        (complete ? button('Start Fermi game', 'estimate-start', { variant: 'primary wide' }) :
+        (complete ? button('Show tonight’s lineup', 'lineup-next', { variant: 'primary wide' }) :
           button('Reveal next prize', 'prize-intro-next', { variant: 'primary wide' })) + '</section>';
     }
     if (view.categoryIntro) {
@@ -1462,7 +1482,7 @@
     const stage = state.stage;
     const skipFamily = stage === 2 && (state.current !== state.content.family.length - 1 || !state.familyEntries);
     const view = engine.audience(state);
-    const title = view.welcome ? 'Welcome' : view.reaping ? 'The Reaping' : view.prizeIntro ? 'Prizes' : view.elimination ? 'Elimination' : view.estimate ? 'Fermi game' : engine.titles[stage] ?? 'Games Night';
+    const title = view.welcome ? 'Welcome' : view.reaping ? 'The Reaping' : view.prizeIntro ? 'Prizes' : view.lineup ? 'Tonight’s Lineup' : view.elimination ? 'Elimination' : view.estimate ? 'Fermi game' : engine.titles[stage] ?? 'Games Night';
     app.innerHTML = '<header class="topbar"><div class="top-inner"><div class="brand"><span class="brand-mark">G</span><div><strong>Games Night</strong>' +
       '<small>Host console</small></div></div><div class="top-actions">' +
       button('Dev mode', 'dev-mode', { variant: 'top-quiet' }) +
@@ -1474,9 +1494,9 @@
         (stage === index ? ' aria-current="step"' : '') + '><b>' + (stage > index ? '✓' : '0' + (index + 1)) +
         '</b><span>' + name + '</span></span>').join('') + '</nav>' +
       '<header class="hero stage-' + stage + '"><div class="hero-info"><span class="eyebrow">' +
-      (view.welcome || view.reaping || view.prizeIntro ? 'Games Night' : stage === 4 ? 'Final standings' : stage === 0 ? 'Round 1 of 2' : stage === 1 ? 'Round 2 of 2' : state.active.length + (state.active.length === 1 ? ' team' : ' teams')) +
+      (view.welcome || view.reaping || view.prizeIntro || view.lineup ? 'Games Night' : stage === 4 ? 'Final standings' : stage === 0 ? 'Round 1 of 2' : stage === 1 ? 'Round 2 of 2' : state.active.length + (state.active.length === 1 ? ' team' : ' teams')) +
       '</span><h1>' + title + '</h1><p>' +
-      (view.welcome ? 'Draw your teams before the opening estimate.' : view.reaping ? 'Reveal the teams before the prizes.' : view.prizeIntro ? 'Reveal the prizes on TV one at a time.' : view.elimination ? 'Reveal which teams advance.' : view.estimate ? 'Teams submit guesses before the benchmark is revealed.' :
+      (view.welcome ? 'Draw your teams before the opening estimate.' : view.reaping ? 'Reveal the teams before the prizes.' : view.prizeIntro ? 'Reveal the prizes on TV one at a time.' : view.lineup ? 'Walk the teams through the night’s schedule.' : view.elimination ? 'Reveal which teams advance.' : view.estimate ? 'Teams submit guesses before the benchmark is revealed.' :
       ['Scores carry into round two.', engine.hasElimination(state) ? 'The lowest-scoring team is eliminated after this round.' : 'Every team advances to Family Krillion.',
         'Each team answers. Rarer valid answers earn more points.', 'Three head-to-head games. Each win earns one point.', 'See who took the night.'][stage]) +
       '</p></div><div class="hero-art" aria-hidden="true"><span></span><i></i><b></b></div></header>' +
@@ -1485,7 +1505,7 @@
       '<footer class="host-footer"><div class="footer-status" role="status">' +
       safe(message || (storageAvailable ? 'Game saved in this browser' : 'Browser storage unavailable. Keep this window open.')) +
       '</div><div class="footer-actions">' +
-      (stage < 2 && !view.welcome && !view.reaping && !view.prizeIntro && !view.estimate && !view.elimination && !view.categoryIntro ? button('Phone a Friend', 'phone-modal', { variant: 'quiet' }) : '') +
+      (stage < 2 && !view.welcome && !view.reaping && !view.prizeIntro && !view.lineup && !view.estimate && !view.elimination && !view.categoryIntro ? button('Phone a Friend', 'phone-modal', { variant: 'quiet' }) : '') +
       button(logos.undo + ' Undo', 'undo', { variant: 'quiet', disabled: !history.length }) +
       (stage === 4 ? button('New game', 'reset-modal', { variant: 'primary' }) : stage === 3 && state.gauntletPlay ? '' :
         button(skipFamily ? 'Skip Family Krillion' : actionLabels[stage], skipFamily ? 'skip-family' : 'advance-modal',
@@ -1782,6 +1802,7 @@
       case 'reap-start': change(engine.startReaping); break;
       case 'reap-team': drawTeam(); break;
       case 'prize-intro-next': change(engine.revealOpeningPrize); break;
+      case 'lineup-next': change(engine.revealLineupStep); break;
       case 'estimate-start': change(game => engine.startEstimate(game, window.estimationQuestions)); break;
       case 'estimate-continue': change(game => engine.continueEstimate(game, window.estimationQuestions)); break;
       case 'estimate-cancel': change(game => { game.estimate = null; }); break;

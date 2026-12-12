@@ -319,12 +319,42 @@
     return Boolean(draw?.plan?.length && draw.shown === draw.plan.length);
   }
 
+  function prizesComplete(draw) {
+    return reapingComplete(draw) && draw.prizeIndex === openingPrizes.length - 1;
+  }
+
   function revealOpeningPrize(game) {
     const draw = game.reaping;
     if (!game.welcome || game.estimate || !reapingComplete(draw)) return false;
     const next = (draw.prizeIndex ?? -1) + 1;
     if (next >= openingPrizes.length) return false;
     draw.prizeIndex = next;
+    return true;
+  }
+
+  function openingLineup(game) {
+    const teams = game.active.length;
+    const familyTeams = Math.min(teams, 3);
+    const familyQuestions = game.content.family.length;
+    return [
+      { title: 'Fermi Game', detail: 'The closest estimate gets first pick on the Jeopardy board.' },
+      { title: stages[0], detail: 'Buzz in for clues across five categories. One bonus clue lets you wager points.' },
+      { title: stages[1], detail: 'Scores carry over. ' + (teams > 3 ?
+        'The top three teams advance.' : 'All teams advance.') },
+      { title: titles[2], detail: familyQuestions + (familyQuestions === 1 ? ' question. ' : ' questions. ') +
+        'Rarer valid answers score more.' + (familyTeams > 2 ? ' The top two teams advance.' : '') },
+      { title: titles[3], detail: teams > 1 && game.content.gauntletChallenges ?
+        gauntletNames.join(' · ') : 'The final challenge decides the winner.' },
+      { title: 'Awards', detail: 'Final standings and prize presentations.' }
+    ];
+  }
+
+  function revealLineupStep(game) {
+    const draw = game.reaping;
+    if (!game.welcome || game.estimate || !prizesComplete(draw)) return false;
+    const next = (draw.lineupStep ?? -1) + 1;
+    if (next > openingLineup(game).length) return false;
+    draw.lineupStep = next;
     return true;
   }
 
@@ -442,7 +472,7 @@
   function startEstimate(game, questions) {
     if (game.estimate || game.phone || game.clue) return false;
     const opening = game.stage === 0 && game.welcome;
-    if (opening && (!reapingComplete(game.reaping) || game.reaping.prizeIndex !== openingPrizes.length - 1)) return false;
+    if (opening && (!prizesComplete(game.reaping) || game.reaping.lineupStep !== openingLineup(game).length)) return false;
     const teams = opening ? [...game.active] : cutoffTeams(game);
     if (teams.length < (opening ? 1 : 2)) return false;
     const purpose = opening ? 'opening' : game.stage === 3 ? 'winner' : 'elimination';
@@ -575,7 +605,12 @@
       return view;
     }
     if (stage === 0 && game.reaping) {
-      const { plan, shown, prizeIndex } = game.reaping;
+      const { plan, shown, prizeIndex, lineupStep } = game.reaping;
+      if (lineupStep != null && prizesComplete(game.reaping)) {
+        const lineup = openingLineup(game);
+        view.lineup = { steps: lineup.slice(0, lineupStep), complete: lineupStep === lineup.length };
+        return view;
+      }
       const prize = openingPrizes[prizeIndex];
       if (reapingComplete(game.reaping) && prize) {
         view.prizeIntro = { ...prize, index: prizeIndex, complete: prizeIndex === openingPrizes.length - 1 };
@@ -730,7 +765,7 @@
     return true;
   }
 
-  const api = { startReaping, prepareReaping, revealTeam, revealOpeningPrize, hasElimination, bonusFor, wager, startCall, endCall, startEstimate, revealEstimate, continueEstimate, continueCategoryIntro,
+  const api = { startReaping, prepareReaping, revealTeam, revealOpeningPrize, revealLineupStep, hasElimination, bonusFor, wager, startCall, endCall, startEstimate, revealEstimate, continueEstimate, continueCategoryIntro,
     cutoffTeams, requestAdvance, revealElimination, continueElimination, presentPrompt, endFamilyTimer, familyRemaining, titles, stages, clone, value, newGame, selectClue, closeClue, selectTeam, judge, scoreFamily, familyPointOptions, answerKey, parseAnswerSheet, nextPrompt, ranks, advance, skipFamily, audience, normalizeContent,
     gauntletNames, sameBrainAttempts, upgradeGauntletChallenges, newGauntlet, playGauntlet, gauntletComplete };
   if (typeof module !== 'undefined') module.exports = api;

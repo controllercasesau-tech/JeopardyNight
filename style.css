@@ -400,8 +400,33 @@ dialog::backdrop { background: #17142b9c; }
 .prize-4 { --prize-color: #eadbff; --prize-glow: #533784; }
 .prize-intro .category-intro-content h2 { color: var(--prize-color); }
 .prize-intro .category-intro-content p { text-transform: uppercase; letter-spacing: .12em; }
+.welcome-screen.lineup-screen {
+  align-content: center; gap: clamp(.6rem, 2dvh, 1.4rem);
+  padding: clamp(.8rem, 3dvh, 2.15rem);
+}
+.tv-opening .welcome-screen.lineup-screen { min-height: 100%; }
+.lineup-screen h2 { font-size: clamp(2rem, min(6vw, 8dvh), 5.5rem); }
+.lineup-steps {
+  width: min(100%, 72rem); margin: 0; padding: 0; list-style: none;
+  display: grid; gap: clamp(.25rem, 1dvh, .6rem); text-align: left;
+}
+.lineup-steps:empty { display: none; }
+.lineup-steps li {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: center;
+  gap: .3em .8em; padding: .55em .75em; border-radius: .5em;
+  background: #2b204ee6; border: 1px solid #c9b2fa55;
+  font-size: clamp(.87rem, min(2.25vw, 3.2dvh), 1.85rem); line-height: 1.18;
+}
+.lineup-steps strong { color: #ffe082; }
+.lineup-steps span { color: #f3eaff; }
+.lineup-steps .lineup-new {
+  border-color: #ffe082; background: #483172; animation: welcome-rise .42s ease-out both;
+}
+@media (max-width: 560px) {
+  .lineup-steps li { grid-template-columns: 1fr; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .category-intro .category-intro-content h2 { animation: none; }
+  .category-intro .category-intro-content h2, .lineup-steps .lineup-new { animation: none; }
 }
 .tv-layout .award-screen {
   min-height: 100%; align-content: center; gap: 0; color: #fff;
