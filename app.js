@@ -657,6 +657,12 @@
       [0,98,.36,'sine',.095],[.18,196,.22],[.45,207.65,.28],
       [.81,103.83,.58,'sine',.09],[.81,277.18,.46,'sine',.05]
     ],
+    lineupFermi: [[0,392,.14,'sine'],[.15,587.33,.16],[.32,880,.30,'sine']],
+    lineupJeopardy: [[0,261.63,.16],[.17,392,.16],[.35,523.25,.34],[.35,659.25,.32]],
+    lineupJeopardyTwo: [[0,293.66,.13],[.14,440,.13],[.28,587.33,.16],[.46,880,.35],[.46,739.99,.30]],
+    lineupFamily: [[0,349.23,.13],[.13,523.25,.12],[.27,440,.13],[.41,587.33,.15],[.57,698.46,.28]],
+    lineupGauntlet: [[0,110,.22,'triangle'],[.24,130.81,.18],[.44,164.81,.19],[.65,220,.40],[.65,329.63,.37]],
+    lineupAwards: [[0,392,.16],[.17,523.25,.18],[.36,659.25,.18],[.55,783.99,.44],[.55,1046.5,.44,'sine']],
     fermi: [[0,329.63,.12],[.13,392,.12],[.26,587.33,.24]],
     fermiRoll: [[0,96,.085],[.1,103,.08],[.19,101,.075],[.27,113,.07],[.34,110,.06],[.4,124,.06],[.46,118,.05],[.51,138,.1]],
     jeopardy: [[0,261.63,.15],[.15,392,.15],[.31,523.25,.3],[.31,659.25,.3]],
@@ -696,7 +702,8 @@
   };
   const gauntletCues = ['flashMemory', 'sameBrain', 'lastWord'];
   const prizeCues = ['prizeWinner', 'prizeSecond', 'prizeThird', 'prizeFourth'];
-  const openingCues = new Set(['welcome', 'reaping', 'reapingRoll', ...prizeCues]);
+  const lineupCues = ['lineupFermi', 'lineupJeopardy', 'lineupJeopardyTwo', 'lineupFamily', 'lineupGauntlet', 'lineupAwards'];
+  const openingCues = new Set(['welcome', 'reaping', 'reapingRoll', ...prizeCues, ...lineupCues]);
   const awardCues = new Set(['winnerBuild', ...awards.map(award => award.cue)]);
   const phoneTrackSeconds = 60;
 
@@ -723,6 +730,7 @@
     if (cue === 'welcome' && (!state.welcome || state.reaping)) return;
     if (cue === 'reaping' && (!state.reaping || state.estimate)) return;
     if (prizeCues.includes(cue) && (state.estimate || state.reaping?.lineupStep != null || cue !== prizeCues[state.reaping?.prizeIndex])) return;
+    if (lineupCues.includes(cue) && (state.estimate || cue !== lineupCues[state.reaping?.lineupStep - 1])) return;
     if (audioContext.state !== 'running') {
       if (cue !== 'tick') audioResume?.then(() => { if (audioContext.state === 'running') playCue(cue); });
       return;
@@ -930,6 +938,8 @@
       playCue(prizeCues[state.reaping.prizeIndex]);
     } else if (state.reaping?.lineupStep === 0 && previous.reaping?.lineupStep == null) {
       stopOpeningCue();
+    } else if (state.reaping?.lineupStep > (previous.reaping?.lineupStep ?? 0)) {
+      playCue(lineupCues[state.reaping.lineupStep - 1]);
     } else if (state.categoryIntro > (previous.categoryIntro ?? 0)) {
       playCue('category');
     } else if (!previous.clue && state.clue) {
