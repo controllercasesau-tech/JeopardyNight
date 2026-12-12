@@ -378,10 +378,11 @@
   }
 
   function prizeIntroScreen(prize) {
+    const content = prize.index === -1 ? '<h2>Tonight’s Prizes</h2>' :
+      '<p>' + safe(prize.place) + '</p><h2>' + safe(prize.prize) + '</h2>';
     return '<section class="welcome-screen category-intro prize-intro prize-' + (prize.index + 1) + '">' +
       '<div class="welcome-rings" aria-hidden="true"><i></i><i></i><i></i></div>' +
-      '<div class="category-intro-content"><p>' + safe(prize.place) + '</p>' +
-      '<h2>' + safe(prize.prize) + '</h2></div></section>';
+      '<div class="category-intro-content">' + content + '</div></section>';
   }
 
   function lineupScreen({ steps }) {
@@ -518,7 +519,7 @@
         body = '<section class="tv-wait"><h2>Get ready</h2><p>Question ' + view.position + ' of ' + view.total + '</p></section>';
       }
 
-      if (view.welcome || view.lineup) {
+      if (view.welcome || view.lineup || view.prizeIntro?.index === -1) {
         frame.innerHTML = '<div class="tv-body tv-opening">' + body + '</div>';
         return;
       }
@@ -642,6 +643,7 @@
       [.68,146.83,.11],[.79,164.81,.12],[.91,196,.14],[.91,293.66,.15,'triangle',.06]
     ],
     draw: [[0,392,.2],[.11,523.25,.26],[.11,659.25,.24]],
+    prizeTitle: [[0,261.63,.24,'sine'],[.2,392,.22],[.42,523.25,.33],[.42,659.25,.33,'sine']],
     prizeWinner: [
       [0,130.81,.65,'sine',.09],[0,523.25,.2],[.22,659.25,.18],[.44,783.99,.22],
       [.71,1046.5,.34],[1.12,783.99,.16],[1.29,1046.5,.18],
@@ -701,7 +703,7 @@
     ]
   };
   const gauntletCues = ['flashMemory', 'sameBrain', 'lastWord'];
-  const prizeCues = ['prizeWinner', 'prizeSecond', 'prizeThird', 'prizeFourth'];
+  const prizeCues = ['prizeTitle', 'prizeWinner', 'prizeSecond', 'prizeThird', 'prizeFourth'];
   const lineupCues = ['lineupFermi', 'lineupJeopardy', 'lineupJeopardyTwo', 'lineupFamily', 'lineupGauntlet', 'lineupAwards'];
   const openingCues = new Set(['welcome', 'reaping', 'reapingRoll', ...prizeCues, ...lineupCues]);
   const awardCues = new Set(['winnerBuild', ...awards.map(award => award.cue)]);
@@ -729,7 +731,7 @@
     if (muted || !cueVolume) return;
     if (cue === 'welcome' && (!state.welcome || state.reaping)) return;
     if (cue === 'reaping' && (!state.reaping || state.estimate)) return;
-    if (prizeCues.includes(cue) && (state.estimate || state.reaping?.lineupStep != null || cue !== prizeCues[state.reaping?.prizeIndex])) return;
+    if (prizeCues.includes(cue) && (state.estimate || state.reaping?.lineupStep != null || cue !== prizeCues[state.reaping?.prizeIndex + 1])) return;
     if (lineupCues.includes(cue) && (state.estimate || cue !== lineupCues[state.reaping?.lineupStep - 1])) return;
     if (audioContext.state !== 'running') {
       if (cue !== 'tick') audioResume?.then(() => { if (audioContext.state === 'running') playCue(cue); });
@@ -935,7 +937,7 @@
     } else if (!previous.reaping && state.reaping) {
       playCue('reaping');
     } else if (state.reaping?.prizeIndex !== previous.reaping?.prizeIndex && state.reaping?.prizeIndex != null) {
-      playCue(prizeCues[state.reaping.prizeIndex]);
+      playCue(prizeCues[state.reaping.prizeIndex + 1]);
     } else if (state.reaping?.lineupStep === 0 && previous.reaping?.lineupStep == null) {
       stopOpeningCue();
     } else if (state.reaping?.lineupStep > (previous.reaping?.lineupStep ?? 0)) {
@@ -1446,10 +1448,10 @@
           button(steps.length ? 'Reveal next step' : 'Reveal first step', 'lineup-next', { variant: 'primary wide' })) + '</section>';
     }
     if (view.prizeIntro) {
-      const { complete } = view.prizeIntro;
+      const { complete, index } = view.prizeIntro;
       return '<section class="card control-card"><div class="card-heading"><h2>Prize introductions</h2></div>' +
         (complete ? button('Show tonight’s lineup', 'lineup-next', { variant: 'primary wide' }) :
-          button('Reveal next prize', 'prize-intro-next', { variant: 'primary wide' })) + '</section>';
+          button(index === -1 ? 'Reveal first prize' : 'Reveal next prize', 'prize-intro-next', { variant: 'primary wide' })) + '</section>';
     }
     if (view.categoryIntro) {
       const { revealed, total } = view.categoryIntro;

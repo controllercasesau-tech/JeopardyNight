@@ -326,7 +326,7 @@
   function revealOpeningPrize(game) {
     const draw = game.reaping;
     if (!game.welcome || game.estimate || !reapingComplete(draw)) return false;
-    const next = (draw.prizeIndex ?? -1) + 1;
+    const next = (draw.prizeIndex ?? -2) + 1;
     if (next >= openingPrizes.length) return false;
     draw.prizeIndex = next;
     return true;
@@ -612,7 +612,7 @@
         return view;
       }
       const prize = openingPrizes[prizeIndex];
-      if (reapingComplete(game.reaping) && prize) {
+      if (reapingComplete(game.reaping) && (prizeIndex === -1 || prize)) {
         view.prizeIntro = { ...prize, index: prizeIndex, complete: prizeIndex === openingPrizes.length - 1 };
         return view;
       }
