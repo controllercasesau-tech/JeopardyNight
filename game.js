@@ -308,6 +308,26 @@
     return true;
   }
 
+  const openingPrizes = [
+    { place: 'Winner', prize: 'LEGO Set!!' },
+    { place: '2nd Place', prize: 'Custom Professional Car Detailing!!' },
+    { place: '3rd Place', prize: 'Ornament' },
+    { place: '4th Place', prize: 'I guess you will find out...' }
+  ];
+
+  function reapingComplete(draw) {
+    return Boolean(draw?.plan?.length && draw.shown === draw.plan.length);
+  }
+
+  function revealOpeningPrize(game) {
+    const draw = game.reaping;
+    if (!game.welcome || game.estimate || !reapingComplete(draw)) return false;
+    const next = (draw.prizeIndex ?? -1) + 1;
+    if (next >= openingPrizes.length) return false;
+    draw.prizeIndex = next;
+    return true;
+  }
+
   const reapingNameKey = name => name.trim().normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ');
   const reapingPairKey = pair => JSON.stringify(pair.map(reapingNameKey).sort());
   const blockedReapingPairs = new Set([['Tom', 'Rio'], ['Tom', 'Stephanie'], ['Rio', 'Stephanie']].map(reapingPairKey));
@@ -422,7 +442,7 @@
   function startEstimate(game, questions) {
     if (game.estimate || game.phone || game.clue) return false;
     const opening = game.stage === 0 && game.welcome;
-    if (opening && (!game.reaping?.plan || game.reaping.shown !== game.reaping.plan.length)) return false;
+    if (opening && (!reapingComplete(game.reaping) || game.reaping.prizeIndex !== openingPrizes.length - 1)) return false;
     const teams = opening ? [...game.active] : cutoffTeams(game);
     if (teams.length < (opening ? 1 : 2)) return false;
     const purpose = opening ? 'opening' : game.stage === 3 ? 'winner' : 'elimination';
@@ -555,7 +575,12 @@
       return view;
     }
     if (stage === 0 && game.reaping) {
-      const { plan, shown } = game.reaping;
+      const { plan, shown, prizeIndex } = game.reaping;
+      const prize = openingPrizes[prizeIndex];
+      if (reapingComplete(game.reaping) && prize) {
+        view.prizeIntro = { ...prize, index: prizeIndex, complete: prizeIndex === openingPrizes.length - 1 };
+        return view;
+      }
       view.reaping = {
         total: plan?.length ?? 0,
         drawn: plan?.slice(0, shown).map((members,id) => ({ id, members })) ?? []
@@ -705,7 +730,7 @@
     return true;
   }
 
-  const api = { startReaping, prepareReaping, revealTeam, hasElimination, bonusFor, wager, startCall, endCall, startEstimate, revealEstimate, continueEstimate, continueCategoryIntro,
+  const api = { startReaping, prepareReaping, revealTeam, revealOpeningPrize, hasElimination, bonusFor, wager, startCall, endCall, startEstimate, revealEstimate, continueEstimate, continueCategoryIntro,
     cutoffTeams, requestAdvance, revealElimination, continueElimination, presentPrompt, endFamilyTimer, familyRemaining, titles, stages, clone, value, newGame, selectClue, closeClue, selectTeam, judge, scoreFamily, familyPointOptions, answerKey, parseAnswerSheet, nextPrompt, ranks, advance, skipFamily, audience, normalizeContent,
     gauntletNames, sameBrainAttempts, upgradeGauntletChallenges, newGauntlet, playGauntlet, gauntletComplete };
   if (typeof module !== 'undefined') module.exports = api;
