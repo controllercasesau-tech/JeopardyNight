@@ -378,6 +378,22 @@ dialog::backdrop { background: #17142b9c; }
 .welcome-rings i { position: absolute; top: 47%; left: 50%; width: min(76vw, 74rem); aspect-ratio: 1; border: 1px solid #d0a3ff5e; border-radius: 50%; transform: translate(-50%, -50%); animation: welcome-ring 3.8s ease-out infinite; }
 .welcome-rings i:nth-child(2) { animation-delay: 1.15s; }
 .welcome-rings i:nth-child(3) { animation-delay: 2.3s; }
+.tv-layout .category-intro { min-height: 100%; align-content: center; }
+.category-intro-content { width: min(100%, 68rem); display: grid; justify-items: center; gap: clamp(.55rem, 2.2dvh, 1.5rem); }
+.category-intro .category-intro-content h2 {
+  max-width: 20ch; font-size: clamp(2.1rem, min(7vw, 10dvh), 7rem);
+  overflow-wrap: anywhere; text-wrap: balance; animation: welcome-rise .4s ease-out both;
+}
+.category-intro-content p { color: #eadbff; font-size: clamp(.85rem, 2.8dvh, 1.6rem); font-weight: 750; }
+.category-intro-content .category-intro-progress { font-size: clamp(.8rem, 2.1dvh, 1.25rem); }
+.category-intro-content ul { list-style: none; padding: 0; margin: .35em 0 0; display: flex; flex-wrap: wrap; justify-content: center; gap: .5em; }
+.category-intro-content li {
+  padding: .32em .65em; border: 1px solid #c9b2fa55; border-radius: .6em;
+  background: #211a3b88; font-weight: 650; overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  .category-intro .category-intro-content h2 { animation: none; }
+}
 .tv-layout .award-screen {
   min-height: 100%; align-content: center; gap: 0; color: #fff;
   background: radial-gradient(ellipse at 50% 32%, var(--award-glow), #1d1738 74%);

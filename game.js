@@ -155,6 +155,7 @@
       estimate: null,
       estimateCursor: 0,
       openingTeam: null,
+      categoryIntro: null,
       boardControl: null,
       elimination: null,
       openingOrder: null,
@@ -189,10 +190,17 @@
 
   function selectClue(game, column, row) {
     const key = `${column}-${row}`;
-    if (game.stage > 1 || game.welcome || game.estimate || game.elimination || game.clue || game.used.includes(key)) return false;
+    if (game.stage > 1 || game.welcome || game.categoryIntro != null || game.estimate || game.elimination || game.clue || game.used.includes(key)) return false;
     const [bonusColumn, bonusRow] = bonusFor(game.content, game.stage);
     const bonus = column === bonusColumn && row === bonusRow;
     game.clue = { column, row, key, value: value(game.stage, row), bonus };
+    return true;
+  }
+
+  function continueCategoryIntro(game) {
+    if (game.stage > 1 || game.categoryIntro == null) return false;
+    const total = game.content.rounds[game.stage].length;
+    game.categoryIntro = game.categoryIntro < total ? game.categoryIntro + 1 : null;
     return true;
   }
 
@@ -395,7 +403,7 @@
   }
 
   function stageReady(game, skipFamily = false) {
-    return game.stage < 4 && !game.clue && !game.phone && !game.welcome && !game.elimination &&
+    return game.stage < 4 && !game.clue && !game.phone && !game.welcome && !game.elimination && game.categoryIntro == null &&
       (game.stage !== 3 || !game.gauntletPlay || gauntletComplete(game)) &&
       (game.stage !== 2 || skipFamily || (game.current === game.content.family.length - 1 && Boolean(game.familyEntries)));
   }
@@ -467,6 +475,7 @@
       game.boardControl = game.openingTeam;
       game.welcome = false;
       game.reaping = null;
+      game.categoryIntro = 0;
       return true;
     }
     return requestAdvance(game, contenders[0]);
@@ -513,6 +522,7 @@
       if (eliminating) game.active = game.active.filter(id => id !== chosen);
     }
     game.stage += 1;
+    game.categoryIntro = game.stage === 1 ? 0 : null;
     game.current = 0;
     game.used = [];
     if (game.stage === 2 || game.stage === 3) game.scores = [0, 0, 0, 0];
@@ -554,6 +564,14 @@
     }
     if (stage === 0 && game.welcome) {
       view.welcome = true;
+      return view;
+    }
+    if (stage < 2 && game.categoryIntro != null) {
+      const categories = game.content.rounds[stage];
+      view.categoryIntro = {
+        total: categories.length,
+        revealed: categories.slice(0, game.categoryIntro).map(category => category.name)
+      };
       return view;
     }
     if (stage < 2) {
@@ -675,7 +693,7 @@
 
   function startCall(game, team, now = Date.now()) {
     game.callsUsed ??= [];
-    if (game.stage > 1 || game.welcome || game.estimate || game.phone || !game.active.includes(team) || game.callsUsed.includes(team)) return false;
+    if (game.stage > 1 || game.welcome || game.categoryIntro != null || game.estimate || game.phone || !game.active.includes(team) || game.callsUsed.includes(team)) return false;
     game.callsUsed.push(team);
     game.phone = { team, ends: now + 60000 };
     return true;
@@ -687,7 +705,7 @@
     return true;
   }
 
-  const api = { startReaping, prepareReaping, revealTeam, hasElimination, bonusFor, wager, startCall, endCall, startEstimate, revealEstimate, continueEstimate,
+  const api = { startReaping, prepareReaping, revealTeam, hasElimination, bonusFor, wager, startCall, endCall, startEstimate, revealEstimate, continueEstimate, continueCategoryIntro,
     cutoffTeams, requestAdvance, revealElimination, continueElimination, presentPrompt, endFamilyTimer, familyRemaining, titles, stages, clone, value, newGame, selectClue, closeClue, selectTeam, judge, scoreFamily, familyPointOptions, answerKey, parseAnswerSheet, nextPrompt, ranks, advance, skipFamily, audience, normalizeContent,
     gauntletNames, sameBrainAttempts, upgradeGauntletChallenges, newGauntlet, playGauntlet, gauntletComplete };
   if (typeof module !== 'undefined') module.exports = api;

@@ -365,6 +365,18 @@
       (view.openingTeam ? ' picks the first clue' : ' picks next') + '</p>' : '';
   }
 
+  function categoryIntroScreen(view) {
+    const { revealed, total } = view.categoryIntro;
+    const latest = revealed.at(-1);
+    const earlier = revealed.slice(0, -1);
+    return '<section class="welcome-screen category-intro"><div class="welcome-rings" aria-hidden="true"><i></i><i></i><i></i></div>' +
+      '<div class="category-intro-content"><p>' + safe(engine.stages[view.stage]) + '</p>' +
+      '<h2>' + safe(latest ?? 'Categories') + '</h2>' +
+      (latest ? '<p class="category-intro-progress">Category ' + revealed.length + ' of ' + total + '</p>' : '') +
+      (earlier.length ? '<ul>' + earlier.map(name => '<li>' + safe(name) + '</li>').join('') + '</ul>' : '') +
+      '</div></section>';
+  }
+
   function eliminationScreen(view) {
     const { round, next, scores, eliminated } = view.elimination;
     const revealed = eliminated != null;
@@ -447,6 +459,7 @@
         view = { ...view, welcome: true };
       }
       const signature = stage === 4 ? JSON.stringify(['finale', view.awardIndex, view.placements ?? [view.winner]]) :
+        view.categoryIntro ? JSON.stringify(['category-intro', stage, view.categoryIntro, view.teams]) :
         view.welcome ? JSON.stringify(['welcome']) : view.reaping ? JSON.stringify(['reaping', view.reaping]) :
         view.elimination ? JSON.stringify(['elimination', view.elimination]) : undefined;
       if (signature && signature === screenSignature) return;
@@ -465,6 +478,8 @@
         body = reapingScreen(view.reaping);
       } else if (view.welcome) {
         body = welcomeScreen([], true);
+      } else if (view.categoryIntro) {
+        body = categoryIntroScreen(view);
       } else if (view.bonusPending) {
         body = '<section class="tv-wait"><h2>Bonus clue</h2><p>Place your wager.</p></section>';
       } else if (view.question) {
@@ -1027,6 +1042,7 @@
     if (view.estimate) return estimateScreen(view);
     if (view.gauntlet) return gauntletScreen(view.gauntlet, view.teams);
     if (view.reaping) return reapingScreen(view.reaping);
+    if (view.categoryIntro) return categoryIntroScreen(view);
     if (view.welcome) {
       return welcomeScreen([], true) + '<div class="welcome-actions">' +
         button('Start team reaping', 'reap-start', { variant: 'primary' }) +
@@ -1239,7 +1255,7 @@
     const estimate = state.estimate;
     const pending = pendingEstimate === estimate;
     const next = estimate.result?.deciding.length > 1 ? 'Ask another question' :
-      estimate.purpose === 'opening' ? 'Confirm order & open Jeopardy' : estimate.purpose === 'elimination' ? 'Show round standings' : 'Confirm result';
+      estimate.purpose === 'opening' ? 'Confirm order & introduce categories' : estimate.purpose === 'elimination' ? 'Show round standings' : 'Confirm result';
     return '<section class="card control-card"><div class="card-heading"><div><h2>Estimation round</h2><p>' +
       (estimate.result ? 'The benchmark and every guess are on TV.' : 'Collect one whole-number guess from each team.') +
       '</p></div></div>' + (estimate.result ? button(next, 'estimate-continue', { variant: 'primary wide' }) :
@@ -1366,6 +1382,12 @@
   }
 
   function hostControls(view) {
+    if (view.categoryIntro) {
+      const { revealed, total } = view.categoryIntro;
+      const label = !revealed.length ? 'Reveal first category' : revealed.length < total ? 'Reveal next category' : 'Open Jeopardy board';
+      return '<section class="card control-card"><div class="card-heading"><h2>Category intro</h2></div>' +
+        button(label, 'category-intro-next', { variant: 'primary wide' }) + '</section>';
+    }
     if (state.stage === 4) {
       const next = (state.awardIndex ?? 0) + 1;
       if (next > view.placements.length) return '';
@@ -1424,11 +1446,11 @@
       '<footer class="host-footer"><div class="footer-status" role="status">' +
       safe(message || (storageAvailable ? 'Game saved in this browser' : 'Browser storage unavailable. Keep this window open.')) +
       '</div><div class="footer-actions">' +
-      (stage < 2 && !view.welcome && !view.reaping && !view.estimate && !view.elimination ? button('Phone a Friend', 'phone-modal', { variant: 'quiet' }) : '') +
+      (stage < 2 && !view.welcome && !view.reaping && !view.estimate && !view.elimination && !view.categoryIntro ? button('Phone a Friend', 'phone-modal', { variant: 'quiet' }) : '') +
       button(logos.undo + ' Undo', 'undo', { variant: 'quiet', disabled: !history.length }) +
       (stage === 4 ? button('New game', 'reset-modal', { variant: 'primary' }) : stage === 3 && state.gauntletPlay ? '' :
         button(skipFamily ? 'Skip Family Krillion' : actionLabels[stage], skipFamily ? 'skip-family' : 'advance-modal',
-          { variant: 'footer-next', disabled: Boolean(state.clue || state.estimate || state.welcome || state.elimination) })) +
+          { variant: 'footer-next', disabled: Boolean(state.clue || state.estimate || state.welcome || state.elimination || view.categoryIntro) })) +
       '</div></footer></main>' + (state.phone ? '<div class="phone-overlay">' + phoneCard(engine.audience(state).phone, true) + '</div>' : '');
     if (state.phone) app.querySelectorAll('.topbar, .host-layout').forEach(item => { item.inert = true; });
     hydratePhotos(app);
@@ -1712,6 +1734,7 @@
         break;
       case 'cut-reveal': change(engine.revealElimination); break;
       case 'cut-continue': change(engine.continueElimination); break;
+      case 'category-intro-next': change(engine.continueCategoryIntro); break;
       case 'phone-modal': phoneModal(); break;
       case 'phone-pickup':
         if (state.phone?.ends > Date.now() && change(engine.endCall)) playCue('phonePickup');
